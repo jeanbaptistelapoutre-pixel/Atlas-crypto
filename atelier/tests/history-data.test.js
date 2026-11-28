@@ -32,6 +32,10 @@ function loadHistory({now,fetchImpl,initialStorage={}}) {
 function portfolio(createdAt,transactions=[]) {
   return {createdAt,transactions};
 }
+function response(payload,status=200,headers={}) {
+  const normalized=Object.fromEntries(Object.entries(headers).map(([key,value])=>[key.toLowerCase(),String(value)]));
+  return {ok:status>=200&&status<300,status,json:async()=>payload,headers:{get:name=>normalized[String(name).toLowerCase()]??null}};
+}
 
 test('sanitizes the history cache: sorts closes, deduplicates timestamps and rejects invalid or future prices',async()=>{
   const now=Date.UTC(2026,10,28,14,0,0);
@@ -74,8 +78,11 @@ test('retries an incomplete historical fetch after five minutes instead of waiti
     initialStorage:{[key]:JSON.stringify(seed)},
     fetchImpl:async()=>{calls++;return {ok:true,status:200,json:async()=>[]};}
   });
-  await loaded.api.getDailyHistory(portfolio(createdAt));
+  const cached=await loaded.api.getDailyHistory(portfolio(createdAt));
   assert.equal(calls,0,'a recent failed check is not retried on every page load');
+  assert.equal(cached.errors.length,1,'the previous failure remains visible while cached candles are reused');
+  assert.equal(cached.errors[0].symbol,'historique');
+  assert.equal(cached.checkedAt,new Date(now-60000).toISOString(),'checkedAt reports the last real network check');
   now+=6*60*1000;
   const refreshed=loadHistory({
     now,
@@ -93,4 +100,70 @@ test('returns an explicit partial-history error when every required asset reques
   const createdAt=new Date(now-3*DAY).toISOString();
   const loaded=loadHistory({now,fetchImpl:async()=>({ok:false,status:503,json:async()=>({})})});
   await assert.rejects(loaded.api.getDailyHistory(portfolio(createdAt)),/BTC:.*503.*ETH:.*503/);
+});
+
+
+test('honours Retry-After for historical 429 responses and does not let force bypass the cooldown',async()=>{
+  let now=Date.UTC(2026,10,28,14,0,0);
+  const createdAt=new Date(now-5*DAY).toISOString();
+  const key='atlas-atelier-history-v1';
+  const close=now-DAY-1;
+  const seed={
+    version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now-7*60*60*1000,
+    checkedWithErrors:false,lastSuccessAt:new Date(now-2*DAY).toISOString(),
+    candles:{BTC:[[close,'60000']],ETH:[[close,'3000']]}
+  };
+  let calls=0;
+  const first=loadHistory({
+    now,
+    initialStorage:{[key]:JSON.stringify(seed)},
+    fetchImpl:async()=>{calls++;return response({message:'limited'},429,{'Retry-After':'600'});}
+  });
+  const failed=await first.api.getDailyHistory(portfolio(createdAt),{force:true});
+  assert.equal(calls,2);
+  assert.equal(failed.errors.length,2);
+  const afterFailure=JSON.parse(first.storage[key]);
+  assert.equal(afterFailure.checkedWithErrors,true);
+  assert.equal(afterFailure.retryAfterAt,new Date(now+600000).toISOString());
+  assert.equal(afterFailure.lastErrors[0].status,429);
+
+  now+=5*60*1000;
+  const duringCooldown=loadHistory({
+    now,
+    initialStorage:first.storage,
+    fetchImpl:async()=>{calls++;return response([],200);}
+  });
+  const cached=await duringCooldown.api.getDailyHistory(portfolio(createdAt),{force:true});
+  assert.equal(calls,2,'forced refresh must not bypass the Retry-After deadline');
+  assert.equal(cached.errors.length,2,'the failed refresh remains visible during the cooldown');
+  assert.equal(cached.checkedAt,new Date(now-5*60*1000).toISOString());
+
+  now+=5*60*1000+1;
+  const afterCooldown=loadHistory({
+    now,
+    initialStorage:duringCooldown.storage,
+    fetchImpl:async()=>{calls++;return response([],200);}
+  });
+  const recovered=await afterCooldown.api.getDailyHistory(portfolio(createdAt),{force:true});
+  assert.equal(calls,4,'requests resume only after Retry-After has elapsed');
+  assert.equal(recovered.errors.length,0);
+  const recoveredCache=JSON.parse(afterCooldown.storage[key]);
+  assert.equal(recoveredCache.checkedWithErrors,false);
+  assert.equal(recoveredCache.retryAfterAt,null);
+  assert.deepEqual(recoveredCache.lastErrors,[]);
+});
+
+test('filters zero and unsafe historical close values from fresh responses',async()=>{
+  const now=Date.UTC(2026,10,28,14,0,0);
+  const createdAt=new Date(now-5*DAY).toISOString();
+  const loaded=loadHistory({
+    now,
+    fetchImpl:async()=>response([
+      [1,0,0,0,'0',0,now-DAY+1],
+      [1,0,0,0,'0.00000001',0,now-DAY]
+    ],200)
+  });
+  const result=await loaded.api.getDailyHistory(portfolio(createdAt));
+  assert.equal(result.candlesBySymbol.BTC.some(row=>Number(row[1])===0),false);
+  assert.equal(result.candlesBySymbol.ETH.some(row=>Number(row[1])===0),false);
 });

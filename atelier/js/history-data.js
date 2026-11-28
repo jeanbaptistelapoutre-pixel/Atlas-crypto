@@ -8,14 +8,31 @@
   const RETRY_AFTER_ERROR_MS=5*60*1000;
   const SUCCESS_RECHECK_MS=6*60*60*1000;
 
+  function readRetryAfterMs(response) {
+    let header='';
+    try { header=response.headers?.get?.('Retry-After')||''; } catch {}
+    const value=String(header).trim();
+    if(!value)return null;
+    const seconds=Number(value);
+    if(Number.isFinite(seconds)&&seconds>=0)return Math.ceil(seconds*1000);
+    const date=Date.parse(value);
+    return Number.isFinite(date)?Math.max(0,date-Date.now()):null;
+  }
+
   async function request(url) {
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);
     try {
       const response=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',signal:controller.signal,headers:{'Accept':'application/json'}});
       if(!response.ok) {
-        const error=new Error(response.status===429?'La source historique limite temporairement les requêtes.':'La source historique a répondu avec une erreur ('+response.status+').');
+        const message=response.status===429
+          ?'La source historique limite temporairement les requêtes.'
+          :response.status===418
+            ?'Binance a temporairement bloqué les requêtes historiques depuis cette adresse IP.'
+            :'La source historique a répondu avec une erreur ('+response.status+').';
+        const error=new Error(message);
         error.status=response.status;
+        if(response.status===418||response.status===429)error.retryAfterMs=readRetryAfterMs(response);
         throw error;
       }
       const payload=await response.json();
@@ -28,7 +45,7 @@
   }
 
   function emptyCache(portfolio) {
-    return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,checkedWithErrors:false,lastSuccessAt:null,candles:{}};
+    return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,checkedWithErrors:false,lastSuccessAt:null,retryAfterAt:null,rateLimitCount:0,lastErrors:[],candles:{}};
   }
 
   function readCache(portfolio) {
@@ -57,7 +74,15 @@
       const checkedAt=Number.isFinite(rawCheckedAt)&&rawCheckedAt>=0&&rawCheckedAt<=now?rawCheckedAt:0;
       const lastTime=typeof data.lastSuccessAt==='string'?Date.parse(data.lastSuccessAt):NaN;
       const lastSuccessAt=Number.isFinite(lastTime)&&lastTime<=now?new Date(lastTime).toISOString():null;
-      return {version:1,createdAt:portfolio.createdAt,checkedDay,checkedAt,checkedWithErrors:data.checkedWithErrors===true,lastSuccessAt,candles};
+      const retryTime=typeof data.retryAfterAt==='string'?Date.parse(data.retryAfterAt):NaN;
+      const retryAfterAt=Number.isFinite(retryTime)&&retryTime>now?new Date(retryTime).toISOString():null;
+      const rateLimitCount=Number.isSafeInteger(data.rateLimitCount)&&data.rateLimitCount>=0&&data.rateLimitCount<=32?data.rateLimitCount:0;
+      const lastErrors=Array.isArray(data.lastErrors)?data.lastErrors.filter(item=>item&&typeof item.symbol==='string'&&item.symbol.length<=16&&typeof item.message==='string').slice(0,20).map(item=>({
+        symbol:item.symbol,
+        message:item.message.slice(0,300),
+        status:Number.isInteger(item.status)&&item.status>=100&&item.status<=599?item.status:null
+      })):[];
+      return {version:1,createdAt:portfolio.createdAt,checkedDay,checkedAt,checkedWithErrors:data.checkedWithErrors===true,lastSuccessAt,retryAfterAt,rateLimitCount,lastErrors,candles};
     } catch { return emptyCache(portfolio); }
   }
 
@@ -71,7 +96,7 @@
     const rows=await request(url);
     return rows.filter(row=>Array.isArray(row)&&row.length>=7)
       .map(row=>[Number(row[6]),String(row[4])])
-      .filter(row=>Number.isFinite(row[0])&&row[0]<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(row[1]));
+      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(row[1])&&Number(row[1])>0);
   }
 
   async function getDailyHistory(portfolio,{force=false}={}) {
@@ -91,8 +116,12 @@
     const truncated=createdAt<rangeStart;
     const cache=readCache(portfolio);
     const elapsedSinceCheck=now-Number(cache.checkedAt||0);
-    const retryDue=cache.checkedWithErrors===true?(elapsedSinceCheck<0||elapsedSinceCheck>=RETRY_AFTER_ERROR_MS):(elapsedSinceCheck<0||elapsedSinceCheck>=SUCCESS_RECHECK_MS);
-    const shouldCheckToday=force||Number(cache.checkedDay)!==todayStart||retryDue;
+    const retryRemaining=cache.retryAfterAt?Math.max(0,Date.parse(cache.retryAfterAt)-now):0;
+    const retryDue=cache.checkedWithErrors===true
+      ?(elapsedSinceCheck<0||elapsedSinceCheck>=Math.max(RETRY_AFTER_ERROR_MS,retryRemaining))
+      :(elapsedSinceCheck<0||elapsedSinceCheck>=SUCCESS_RECHECK_MS);
+    const rateLimitCooldownActive=Boolean(cache.retryAfterAt&&Date.parse(cache.retryAfterAt)>now);
+    const shouldCheckToday=!rateLimitCooldownActive&&(force||Number(cache.checkedDay)!==todayStart||retryDue);
     const errors=[];
     const results={};
     let attemptedRefresh=false;
@@ -112,7 +141,7 @@
           merged=[...byTime.values()].sort((a,b)=>Number(a[0])-Number(b[0])).slice(-MAX_DAYS);
           if(fresh.length)cache.lastSuccessAt=new Date().toISOString();
         } catch(error) {
-          errors.push({symbol,message:error.message});
+          errors.push({symbol,message:error.message,status:Number.isInteger(error.status)?error.status:null,retryAfterMs:Number.isFinite(error.retryAfterMs)?error.retryAfterMs:null});
         }
       }
       return [symbol,merged];
@@ -123,14 +152,11 @@
     });
     cache.version=1;
     cache.createdAt=portfolio.createdAt;
-    // Do not postpone a failed request's retry window on page reloads that only serve cached rows.
-    if(attemptedRefresh) {
-      cache.checkedDay=todayStart;
-      cache.checkedAt=now;
-      cache.checkedWithErrors=errors.length>0;
+    // Reuse the last real check time and keep its failure visible while cached rows are served.
+    if(!attemptedRefresh&&cache.checkedWithErrors) {
+      if(cache.lastErrors.length)errors.push(...cache.lastErrors);
+      else errors.push({symbol:'historique',message:'La dernière actualisation historique a échoué. Les données en cache sont conservées ; une nouvelle tentative sera effectuée dès que possible.'});
     }
-    if(cache.lastSuccessAt===undefined)cache.lastSuccessAt=null;
-    writeCache(cache);
 
     const missing=symbols.filter(symbol=>!results[symbol]?.length);
     if(missing.length&&now-createdAt>DAY) {
@@ -138,6 +164,31 @@
         if(!errors.some(error=>error.symbol===symbol))errors.push({symbol,message:'Aucune clôture journalière complète n’a été reçue pour cet actif.'});
       }
     }
+    if(attemptedRefresh) {
+      cache.checkedDay=todayStart;
+      cache.checkedAt=now;
+      cache.checkedWithErrors=errors.length>0;
+      cache.lastErrors=errors.map(error=>({
+        symbol:String(error.symbol||'historique').slice(0,16),
+        message:String(error.message||'Échec de récupération historique.').slice(0,300),
+        status:Number.isInteger(error.status)?error.status:null
+      })).slice(0,20);
+      const rateLimitErrors=errors.filter(error=>error.status===418||error.status===429);
+      if(rateLimitErrors.length) {
+        const minimum=rateLimitErrors.some(error=>error.status===418)?120000:60000;
+        const backoff=Math.min(minimum*(2**Math.min(cache.rateLimitCount,5)),30*60*1000);
+        const retryAfter=Math.max(0,...rateLimitErrors.map(error=>Number.isFinite(error.retryAfterMs)?error.retryAfterMs:0));
+        cache.rateLimitCount=Math.min((cache.rateLimitCount||0)+1,32);
+        cache.retryAfterAt=new Date(now+Math.max(RETRY_AFTER_ERROR_MS,minimum,backoff,retryAfter)).toISOString();
+      } else {
+        cache.retryAfterAt=null;
+        cache.rateLimitCount=0;
+      }
+      if(!errors.length)cache.lastErrors=[];
+    }
+    if(cache.lastSuccessAt===undefined)cache.lastSuccessAt=null;
+    writeCache(cache);
+
     if(missing.length&&!Object.values(results).some(rows=>rows.length)&&now-createdAt>DAY) {
       throw new Error(errors.map(e=>e.symbol+': '+e.message).join(' · ')||'Aucune clôture journalière disponible pour ce portefeuille.');
     }
@@ -149,7 +200,7 @@
       errors,
       // updatedAt is the last successful market-data fetch; checkedAt is only the latest check.
       updatedAt:cache.lastSuccessAt,
-      checkedAt:new Date(now).toISOString(),
+      checkedAt:cache.checkedAt?new Date(cache.checkedAt).toISOString():null,
       source:'Binance Spot · clôtures journalières UTC'
     };
   }
