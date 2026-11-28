@@ -2,7 +2,7 @@
 
 Dernière vérification : 28 novembre 2026.
 
-État de la configuration Production : projet créé, migrations appliquées et variables Vercel Production configurées. La recette Auth réelle et la validation finale restent à effectuer.
+État de la configuration Production : projet créé, migrations appliquées et variables Vercel Production configurées. La recette Auth Production reste à effectuer. Sur DEV, la recette multi-comptes (lecture et écriture) est désormais validée.
 
 La configuration Supabase est résolue côté serveur par `/api/atelier-config`. Le navigateur ne contient plus d'URL ni de clé de projet en dur dans `atelier/js/supabase-config.js`.
 
@@ -91,7 +91,10 @@ Les deux migrations suivantes ont été exécutées, dans le même ordre, dans `
 
 Sur le projet de production, le contrôle après migration a confirmé les deux tables attendues et RLS actif sur chacune. `profiles` possède les politiques SELECT/UPDATE basées sur `auth.uid()`. `user_portfolios` ne possède volontairement aucune politique de table : les privilèges directs des rôles navigateur sont révoqués et l'accès passe par les trois fonctions RPC réservées à `authenticated`.
 
-Les fonctions de portefeuille sont `SECURITY DEFINER` de façon intentionnelle pour effectuer les opérations sur la table sans ouvrir de privilèges SQL directs. Elles fixent `search_path` à vide et déterminent systématiquement le propriétaire via `auth.uid()`. Les Security Advisors les signalent comme avertissement car elles sont appelables par les utilisateurs authentifiés ; ce motif doit rester soumis à revue spécifique et à tests d'isolation multi-comptes. Le conseil RLS « table sans politique » sur `user_portfolios` est également attendu avec ce modèle RPC-only. Aucun avertissement de santé n'a été remonté ; un index non encore utilisé est normal sur la base fraîchement créée.
+Les fonctions de portefeuille sont `SECURITY DEFINER` de façon intentionnelle : elles permettent les opérations via RPC sans accorder de privilèges SQL directs sur la table. Elles fixent `search_path` à vide, refusent les appels non authentifiés et déterminent systématiquement le propriétaire via `auth.uid()` (aucun `user_id` n'est fourni par le navigateur). Les Security Advisors conservent un avertissement pour ces trois fonctions car le rôle `authenticated` doit pouvoir appeler les RPC. Ce signal reste documenté et soumis à revue du code SQL ; il ne doit pas être supprimé en ouvrant des droits directs sur la table. Le conseil RLS « table sans politique » sur `user_portfolios` est attendu avec ce modèle RPC-only.
+
+La fonction technique `public.rls_auto_enable()` était présente uniquement sur DEV et attachée à l'événement DDL `ensure_rls`. La migration `20261129001000_harden_rls_event_trigger_acl.sql` retire EXECUTE à `PUBLIC`, `anon` et `authenticated`, sans détacher le déclencheur. Après migration, les rôles navigateur ne peuvent plus exécuter cette fonction ; un test a confirmé que le déclencheur reste actif et qu'une nouvelle table publique reçoit automatiquement RLS. Sur Production, cette fonction n'existait pas ; la migration est donc sans effet. Aucun avertissement de santé n'a été remonté ; l'index non encore utilisé est normal sur une base fraîche.
+
 
 ## 5. Vérifications déjà réalisées sur la Preview
 
@@ -101,6 +104,9 @@ Les fonctions de portefeuille sont `SECURITY DEFINER` de façon intentionnelle p
 - Présence de l'enregistrement dans `user_portfolios`.
 - Achat Spot simulé, actualisation de la page et conservation de la transaction.
 - Connexion depuis un second navigateur avec le même compte et récupération du même portefeuille.
+- Deux comptes distincts créés et confirmés sur DEV ; deux profils et deux portefeuilles distincts vérifiés dans Supabase.
+- Test de lecture multi-comptes : le compte B ne voit que son propre portefeuille.
+- Test d'écriture multi-comptes : une opération Spot créée avec le compte B n'apparaît pas dans le portefeuille du compte A.
 - Sauvegarde JSON de secours exportée et conservée par le propriétaire du projet.
 
 Ces validations concernent uniquement le projet de développement.
@@ -113,10 +119,11 @@ Ces validations concernent uniquement le projet de développement.
 2. Configurer le Site URL `https://atlas-crypto-three.vercel.app` et les Redirect URLs, notamment `https://atlas-crypto-three.vercel.app/atelier/`.
 3. Vérifier les modèles d'e-mail de confirmation et de récupération, ainsi que les limites d'envoi adaptées aux tests.
 4. Créer un compte de test Production et valider inscription, confirmation, connexion, récupération, lecture, sauvegarde, conflit et suppression.
-5. Effectuer la recette d'isolation avec deux comptes distincts ; vérifier qu'aucun portefeuille ne peut être lu ou modifié par un autre compte.
-6. Vérifier que la Preview utilise toujours `atelier-atlas-dev` et que la cible Production utilise exclusivement `atelier-atlas-prod`.
-7. Refaire un test fonctionnel Preview après le chargeur asynchrone, puis contrôler l'encyclopédie publique et le laboratoire Bitcoin sur Preview.
-8. Mettre à jour la PR #7, demander une revue finale et ne la marquer prête à fusionner qu'une fois la recette passée.
+5. Effectuer en DEV les contrôles complémentaires de concurrence/version (conflit de sauvegarde), de suppression et de récupération après reconnexion.
+6. Vérifier une dernière fois que la Preview utilise toujours `atelier-atlas-dev` et que la cible Production utilise exclusivement `atelier-atlas-prod`.
+7. Terminer la recette Auth Production : inscription, confirmation, connexion, récupération, lecture, sauvegarde, conflit et suppression sur le domaine public.
+8. Contrôler l'encyclopédie publique et le laboratoire Bitcoin sur Preview, puis exécuter la CI finale.
+9. Mettre à jour la PR #7 et demander une revue finale ; ne la passer en Ready qu'après ces validations. La fusion nécessite toujours l'accord explicite du propriétaire du projet.
 
 La création du projet, l'application des migrations et la configuration des variables Vercel Production sont déjà terminées.
 
@@ -128,6 +135,8 @@ La fusion vers `main` et toute mise en production nécessitent ensuite un accord
 - Ne jamais désactiver RLS sur une table contenant des données utilisateurs.
 - Les fonctions RPC doivent continuer à dériver le propriétaire de `auth.uid()`, jamais d'un identifiant transmis par le navigateur.
 - Les droits SQL directs des rôles `anon` et `authenticated` sur `user_portfolios` doivent rester révoqués.
+- Ne jamais réaccorder `EXECUTE` à `PUBLIC`, `anon` ou `authenticated` sur `rls_auto_enable()` ; la migration idempotente protège aussi les environnements où cette fonction optionnelle est absente.
+- La protection contre les mots de passe compromis est signalée désactivée sur DEV. Supabase indique que cette option HaveIBeenPwned est disponible sur les plans Pro et supérieurs ; sur Free, renforcer au minimum la longueur et les exigences du mot de passe, ou considérer cette protection comme une amélioration liée à une éventuelle montée en gamme.
 - Toute nouvelle table utilisateur doit avoir une politique d'accès minimale et une migration versionnée.
 - Garder une sauvegarde JSON tant que la synchronisation et l'accès multi-appareil n'ont pas été durablement validés.
 
@@ -138,5 +147,8 @@ La fusion vers `main` et toute mise en production nécessitent ensuite un accord
 - `atelier/js/auth-gate.js`
 - `supabase/migrations/20261128230000_profiles.sql`
 - `supabase/migrations/20261128232000_portfolio_cloud.sql`
+- `supabase/migrations/20261129001000_harden_rls_event_trigger_acl.sql`
 - `atelier/CLOUD-PORTFOLIO-MIGRATION.md`
+- [Supabase — Event Triggers](https://supabase.com/docs/guides/database/postgres/event-triggers)
+- [Supabase — Password security](https://supabase.com/docs/guides/auth/password-security)
 - Pull Request : https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto/pull/7
