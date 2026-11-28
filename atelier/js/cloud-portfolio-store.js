@@ -5,6 +5,7 @@
 
   function friendlyError(error) {
     const raw=String(error?.message||error?.details||'');
+    if(error instanceof Error&&/^(Ce portefeuille|La sauvegarde en ligne|Votre session|La synchronisation)/.test(raw))return error;
     const code=String(error?.code||'');
     if(code==='40001'||raw.toLowerCase().includes('portfolio_version_conflict')) {
       return new Error('Ce portefeuille a été modifié depuis un autre appareil ou onglet. Rechargez la page pour récupérer la version en ligne avant de continuer.');
