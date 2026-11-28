@@ -32,9 +32,9 @@
   };
   const sanitizeCsvText = (value) => {
     const text=String(value??'');
-    return /^[\\s]*[=+\\-@]/.test(text)?"'"+text:text;
-  };
-  const formatChangeClass = (value) => {
+    const first=text.trimStart()[0];
+    return ['=','+','-','@'].includes(first)?"'"+text:text;
+  };  const formatChangeClass = (value) => {
     const n=asNumber(value);
     return n===null||n===0?'':n>0?'positive':'negative';
   };
