@@ -2,6 +2,8 @@
 
 Dernière vérification : 28 novembre 2026.
 
+État de la configuration Production : projet créé, migrations appliquées et variables Vercel Production configurées. La recette Auth réelle et la validation finale restent à effectuer.
+
 La configuration Supabase est résolue côté serveur par `/api/atelier-config`. Le navigateur ne contient plus d'URL ni de clé de projet en dur dans `atelier/js/supabase-config.js`.
 
 ## 1. Variables d'environnement Vercel
@@ -32,15 +34,17 @@ URL Preview stable déjà autorisée dans Supabase Auth :
 
 Si l'alias Preview change, sa nouvelle URL devra être ajoutée aux Redirect URLs du projet Supabase dev.
 
-### Production — volontairement non configurée
+### Production — projet créé et variables configurées
 
-Aucune variable Supabase n'est définie pour la cible Vercel **Production** à ce stade. C'est intentionnel : le projet Supabase de production doit d'abord être créé et initialisé.
+Le projet Supabase `atelier-atlas-prod` a été créé dans l'organisation `atelier-atlas`, en région Paris (`eu-west-3`). Son état a été vérifié : `ACTIVE_HEALTHY`.
 
-Après sa création, définir les trois variables sur **Production uniquement** :
+Les trois variables sont définies sur la cible Vercel **Production uniquement** :
 
-- `ATLAS_SUPABASE_URL` → URL du nouveau projet `atelier-atlas-prod` ;
-- `ATLAS_SUPABASE_PUBLISHABLE_KEY` → sa clé Publishable ;
+- `ATLAS_SUPABASE_URL` → URL du projet `atelier-atlas-prod` ;
+- `ATLAS_SUPABASE_PUBLISHABLE_KEY` → clé Publishable de production ;
 - `ATLAS_SUPABASE_ENV` → `production`.
+
+Les deux premières valeurs sont chiffrées dans Vercel. Aucun secret/service_role n'est utilisé côté navigateur. La configuration Preview demeure limitée à `feature/atelier-auth` et continue de cibler `atelier-atlas-dev`.
 
 Ne jamais ajouter les identifiants du projet prod à la cible Preview, ni ceux du projet dev à la cible Production.
 
@@ -69,9 +73,9 @@ ATLAS_SUPABASE_PUBLISHABLE_KEY=sb_publishable_<development-key>
 
 Ne jamais commiter `.env.local`. Ne pas utiliser de clé secrète.
 
-## 4. Migrations déjà exécutées dans le projet de développement
+## 4. Migrations exécutées dans les projets de développement et de production
 
-Les deux migrations suivantes ont été exécutées dans Supabase → SQL Editor :
+Les deux migrations suivantes ont été exécutées, dans le même ordre, dans `atelier-atlas-dev` et `atelier-atlas-prod` :
 
 1. `supabase/migrations/20261128230000_profiles.sql`
    - crée la table `profiles` ;
@@ -85,7 +89,9 @@ Les deux migrations suivantes ont été exécutées dans Supabase → SQL Editor
    - utilise `auth.uid()` pour identifier le propriétaire ;
    - impose un contrôle de version optimiste et des limites de taille/structure.
 
-Ces migrations doivent être appliquées dans le même ordre au nouveau projet de production, puis leurs droits/RLS doivent être contrôlés.
+Sur le projet de production, le contrôle après migration a confirmé les deux tables attendues et RLS actif sur chacune. `profiles` possède les politiques SELECT/UPDATE basées sur `auth.uid()`. `user_portfolios` ne possède volontairement aucune politique de table : les privilèges directs des rôles navigateur sont révoqués et l'accès passe par les trois fonctions RPC réservées à `authenticated`.
+
+Les fonctions de portefeuille sont `SECURITY DEFINER` de façon intentionnelle pour effectuer les opérations sur la table sans ouvrir de privilèges SQL directs. Elles fixent `search_path` à vide et déterminent systématiquement le propriétaire via `auth.uid()`. Les Security Advisors les signalent comme avertissement car elles sont appelables par les utilisateurs authentifiés ; ce motif doit rester soumis à revue spécifique et à tests d'isolation multi-comptes. Le conseil RLS « table sans politique » sur `user_portfolios` est également attendu avec ce modèle RPC-only. Aucun avertissement de santé n'a été remonté ; un index non encore utilisé est normal sur la base fraîchement créée.
 
 ## 5. Vérifications déjà réalisées sur la Preview
 
@@ -99,19 +105,20 @@ Ces migrations doivent être appliquées dans le même ordre au nouveau projet d
 
 Ces validations concernent uniquement le projet de développement.
 
-## 6. Étapes obligatoires avant fusion
+## 6. Étapes restantes avant fusion
 
-**La PR #7 doit rester en brouillon jusqu'à la validation de la configuration et de la recette de production.**
+**La PR #7 doit rester en brouillon jusqu'à la validation de la configuration Auth et de la recette fonctionnelle complète.**
 
-1. Créer un projet Supabase dédié à la production, par exemple `atelier-atlas-prod`, dans une région européenne.
-2. Définir les trois variables Vercel sur la cible Production uniquement.
-3. Appliquer les deux migrations SQL au nouveau projet, dans l'ordre, puis vérifier les droits et RLS.
-4. Activer le provider Email et conserver la confirmation d'adresse.
-5. Configurer le Site URL `https://atlas-crypto-three.vercel.app` et les Redirect URLs, notamment `https://atlas-crypto-three.vercel.app/atelier/`.
-6. Créer un compte de test Production et valider inscription, confirmation, connexion, récupération, lecture, sauvegarde, conflit et suppression.
-7. Vérifier que la Preview utilise toujours `atelier-atlas-dev` et que la cible Production utilise exclusivement `atelier-atlas-prod`.
-8. Effectuer la recette de séparation de deux comptes distincts.
-9. Contrôler l'encyclopédie publique et le laboratoire Bitcoin sur Preview.
+1. Dans Supabase Auth, activer le provider Email et conserver la confirmation d'adresse.
+2. Configurer le Site URL `https://atlas-crypto-three.vercel.app` et les Redirect URLs, notamment `https://atlas-crypto-three.vercel.app/atelier/`.
+3. Vérifier les modèles d'e-mail de confirmation et de récupération, ainsi que les limites d'envoi adaptées aux tests.
+4. Créer un compte de test Production et valider inscription, confirmation, connexion, récupération, lecture, sauvegarde, conflit et suppression.
+5. Effectuer la recette d'isolation avec deux comptes distincts ; vérifier qu'aucun portefeuille ne peut être lu ou modifié par un autre compte.
+6. Vérifier que la Preview utilise toujours `atelier-atlas-dev` et que la cible Production utilise exclusivement `atelier-atlas-prod`.
+7. Refaire un test fonctionnel Preview après le chargeur asynchrone, puis contrôler l'encyclopédie publique et le laboratoire Bitcoin sur Preview.
+8. Mettre à jour la PR #7, demander une revue finale et ne la marquer prête à fusionner qu'une fois la recette passée.
+
+La création du projet, l'application des migrations et la configuration des variables Vercel Production sont déjà terminées.
 
 La fusion vers `main` et toute mise en production nécessitent ensuite un accord explicite du propriétaire du projet.
 
