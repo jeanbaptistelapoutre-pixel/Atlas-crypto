@@ -116,6 +116,8 @@ La fonction technique `public.rls_auto_enable()` était présente uniquement sur
 - Le portefeuille technique temporaire `atlas-security-check` a été supprimé à la fin du test ; vérification finale : 2 portefeuilles `spot-main`, 0 portefeuille de test résiduel.
 - Persistance multi-comptes vérifiée manuellement : pour A et B, déconnexion puis reconnexion restaurent le bon portefeuille ; une actualisation de la page conserve les données du compte actif.
 - Sauvegarde JSON de secours exportée et conservée par le propriétaire du projet.
+- Sur la dernière Preview `8d81097d3be4e85ee70996e2203dfb9706a9d93f`, l'accueil `/`, l'Atelier `/atelier/` et le laboratoire Bitcoin `/laboratoire-bitcoin.html` répondent HTTP 200.
+- Sur cette même Preview, `/api/atelier-config` répond HTTP 200, ne met pas la réponse en cache et renvoie la configuration DEV attendue.
 
 Ces validations concernent uniquement le projet de développement.
 
