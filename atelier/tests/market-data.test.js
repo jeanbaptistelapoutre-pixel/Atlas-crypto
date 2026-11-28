@@ -5,8 +5,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 
-function response(payload,status=200) {
-  return {ok:status>=200&&status<300,status,json:async()=>payload};
+function response(payload,status=200,headers={}) {
+  const normalized=Object.fromEntries(Object.entries(headers).map(([key,value])=>[key.toLowerCase(),String(value)]));
+  return {ok:status>=200&&status<300,status,json:async()=>payload,headers:{get:name=>normalized[String(name).toLowerCase()]??null}};
 }
 function loadMarketData(fetchImpl,clock={value:1000}) {
   const window={};
@@ -105,4 +106,88 @@ test('deduplicates concurrent requests to the public market endpoint',async()=>{
   const [a,b]=await Promise.all([one,two]);
   assert.equal(a.updatedAt,b.updatedAt);
   assert.equal(a.items.length,8);
+});
+
+
+for(const status of [418,429]) {
+  test('does not fan out HTTP '+status+' and honours Retry-After before retrying',async()=>{
+    let calls=0,limited=true;
+    const loaded=loadMarketData(async url=>{
+      calls++;
+      if(limited)return response({message:'rate limited'},status,{'Retry-After':'120'});
+      const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
+      return response(validTickers(symbols));
+    });
+    await assert.rejects(loaded.api.getMarkets(),status===429?/limite temporairement/:/bloqué/);
+    assert.equal(calls,1,'only the original batch request should be sent');
+    loaded.clock.value+=119999;
+    await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
+    assert.equal(calls,1,'a forced refresh must not bypass Retry-After');
+    loaded.clock.value+=2;limited=false;
+    const result=await loaded.api.getMarkets({force:true});
+    assert.equal(calls,2,'one batch request is allowed once Retry-After has elapsed');
+    assert.equal(result.items.length,8);
+  });
+}
+
+test('does not fan out a 403 access-denied response',async()=>{
+  let calls=0;
+  const loaded=loadMarketData(async()=>{calls++;return response({message:'blocked'},403);});
+  await assert.rejects(loaded.api.getMarkets(),/403/);
+  assert.equal(calls,1);
+});
+
+test('keeps a missing or null daily percentage change as unavailable, not zero',async()=>{
+  const loaded=loadMarketData(async url=>{
+    const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
+    return response(symbols.map(symbol=>{
+      const base={symbol,lastPrice:'1'};
+      if(symbol==='BTCUSDC')base.priceChangePercent=null;
+      if(symbol==='ETHUSDC')base.priceChangePercent='';
+      if(symbol==='SOLUSDC')base.priceChangePercent='0';
+      return base;
+    }));
+  });
+  const result=await loaded.api.getMarkets();
+  assert.equal(result.items.find(item=>item.symbol==='BTC').change24h,null);
+  assert.equal(result.items.find(item=>item.symbol==='ETH').change24h,null);
+  assert.equal(result.items.find(item=>item.symbol==='SOL').change24h,0);
+});
+
+test('propagates a rate limit detected during individual fallback instead of accepting partial data',async()=>{
+  let calls=0;
+  const loaded=loadMarketData(async url=>{
+    calls++;
+    const parsed=new URL(url);
+    if(parsed.searchParams.has('symbols'))return response({message:'batch unavailable'},503);
+    const symbol=parsed.searchParams.get('symbol');
+    if(symbol==='BTCUSDC')return response({message:'rate limited'},429,{'Retry-After':'90'});
+    if(symbol==='ETHUSDC')return response({symbol,lastPrice:'3000',priceChangePercent:'1'});
+    return response({message:'pair unavailable'},503);
+  });
+  await assert.rejects(loaded.api.getMarkets(),/limite temporairement/);
+  assert.equal(calls,9,'the fallback batch was completed, but no second round may be started');
+  await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
+  assert.equal(calls,9,'the discovered 429 must activate the cooldown');
+});
+
+test('uses increasing backoff when a rate-limit response has no readable Retry-After header',async()=>{
+  let calls=0,limited=true;
+  const loaded=loadMarketData(async url=>{
+    calls++;
+    if(limited)return response({message:'rate limited'},429);
+    const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
+    return response(validTickers(symbols));
+  });
+  await assert.rejects(loaded.api.getMarkets(),/limite temporairement/);
+  loaded.clock.value+=60001;
+  await assert.rejects(loaded.api.getMarkets({force:true}),/limite temporairement/);
+  assert.equal(calls,2);
+  loaded.clock.value+=60001;
+  await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
+  assert.equal(calls,2,'the second 429 should extend the fallback backoff to two minutes');
+  loaded.clock.value+=60000;limited=false;
+  const result=await loaded.api.getMarkets({force:true});
+  assert.equal(calls,3);
+  assert.equal(result.items.length,8);
 });
