@@ -13,6 +13,58 @@
   <link rel="stylesheet" href="atelier.css">
 </head>
 <body class="atelier-body">
+
+  <section class="atelier-auth-gate" id="atelier-auth-gate" aria-labelledby="auth-title">
+    <div class="auth-gate-top">
+      <a class="atelier-brand" href="../index.html" aria-label="Retour à Atlas Crypto">ATLAS <span>CRYPTO</span></a>
+      <div class="atelier-account"><span id="atelier-user-email">Compte connecté</span><button id="atelier-signout" type="button">Déconnexion</button></div>
+    </div>
+    <div class="auth-gate-layout">
+      <div class="auth-intro">
+        <div class="atelier-eyebrow"><span></span> ATLAS CRYPTO · ESPACE MEMBRE</div>
+        <p class="auth-overline">DE LA COMPRÉHENSION À LA PRATIQUE</p>
+        <h1>Votre espace.<br><em>Votre progression.</em></h1>
+        <p class="auth-lead">Retrouvez vos entraînements, vos simulations et vos analyses dans un espace personnel synchronisé.</p>
+        <div class="auth-assurances">
+          <span>Environnement 100 % fictif</span>
+          <span>Aucun wallet connecté</span>
+          <span>Aucune opération réelle</span>
+        </div>
+      </div>
+      <div class="auth-card">
+        <div class="auth-card-heading">
+          <span class="auth-card-kicker" id="auth-kicker">BIENVENUE DANS L'ATELIER</span>
+          <h2 id="auth-title">Connexion</h2>
+          <p id="auth-subtitle">Connectez-vous pour retrouver votre espace personnel.</p>
+        </div>
+        <form id="auth-form" novalidate>
+          <label class="auth-label" for="auth-email">Adresse e-mail</label>
+          <input class="auth-input" id="auth-email" name="email" type="email" autocomplete="email" placeholder="vous@exemple.fr" required>
+          <label class="auth-label" for="auth-password">Mot de passe</label>
+          <input class="auth-input" id="auth-password" name="password" type="password" autocomplete="current-password" minlength="8" placeholder="8 caractères minimum" required>
+          <button class="auth-forgot" id="auth-forgot" type="button">Mot de passe oublié ?</button>
+          <button class="atelier-primary auth-submit" id="auth-submit" type="submit">Se connecter <span>→</span></button>
+        </form>
+        <form id="auth-recovery-form" hidden novalidate>
+          <label class="auth-label" for="auth-new-password">Nouveau mot de passe</label>
+          <input class="auth-input" id="auth-new-password" type="password" autocomplete="new-password" minlength="8" required>
+          <label class="auth-label" for="auth-confirm-password">Confirmer le mot de passe</label>
+          <input class="auth-input" id="auth-confirm-password" type="password" autocomplete="new-password" minlength="8" required>
+          <button class="atelier-primary auth-submit" type="submit">Enregistrer le nouveau mot de passe <span>→</span></button>
+        </form>
+        <p class="auth-message" id="auth-message" role="status" aria-live="polite" hidden></p>
+        <div class="auth-switch">
+          <span id="auth-switch-label">Vous n'avez pas encore de compte ?</span>
+          <button type="button" id="auth-toggle">Créer un compte</button>
+        </div>
+        <p class="auth-legal">En continuant, vous acceptez d'utiliser un environnement pédagogique. Vos données personnelles d'entraînement sont destinées à votre compte.</p>
+      </div>
+    </div>
+    <div class="auth-gate-footer"><span>ATLAS CRYPTO</span><span>SIMULER · ANALYSER · PROGRESSER</span></div>
+  </section>
+
+  <div id="atelier-app-shell" hidden>
+
   <a class="skip" href="#atelier-main">Aller au contenu</a>
   <header class="atelier-top">
     <div class="atelier-top-inner">
@@ -270,12 +322,16 @@
   </dialog>
   <footer class="atelier-footer"><div class="atelier-wrap"><a class="atelier-brand" href="../index.html">ATLAS <span>CRYPTO</span></a><span>Un environnement éducatif indépendant · Pas un conseil en investissement.</span></div></footer>
 
+  </div>
+
   <script src="js/format.js"></script>
   <script src="js/portfolio-engine.js"></script>
   <script src="js/portfolio-store.js"></script>
   <script src="js/binance-rate-limit.js"></script>
   <script src="js/market-data.js"></script>
   <script src="js/history-data.js"></script>
-  <script src="js/app.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/auth-gate.js"></script>
 </body>
 </html>
