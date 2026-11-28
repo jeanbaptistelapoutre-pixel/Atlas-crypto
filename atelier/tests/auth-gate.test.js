@@ -28,7 +28,7 @@ function loadAuthGate() {
       return elements.get(id);
     },
     createElement(tag){return {tag,async:false};},
-    body:{append(script){queueMicrotask(()=>script.onload?.());}}
+    body:{appendChild(script){queueMicrotask(()=>script.onload?.());}}
   };
   let authListener=null;
   const initCalls=[];
