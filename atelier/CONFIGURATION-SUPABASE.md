@@ -107,6 +107,8 @@ La fonction technique `public.rls_auto_enable()` était présente uniquement sur
 - Deux comptes distincts créés et confirmés sur DEV ; deux profils et deux portefeuilles distincts vérifiés dans Supabase.
 - Test de lecture multi-comptes : le compte B ne voit que son propre portefeuille.
 - Test d'écriture multi-comptes : une opération Spot créée avec le compte B n'apparaît pas dans le portefeuille du compte A.
+- Test SQL RPC complémentaire sur DEV (contexte `auth.uid()` simulé avec les deux identifiants de test) : appel non authentifié refusé, lecture croisée refusée, suppression croisée refusée, création concurrente rejetée par le contrôle de version, mise à jour et suppression autorisées pour le propriétaire uniquement.
+- Le portefeuille technique temporaire `atlas-security-check` a été supprimé à la fin du test ; vérification finale : 2 portefeuilles `spot-main`, 0 portefeuille de test résiduel.
 - Sauvegarde JSON de secours exportée et conservée par le propriétaire du projet.
 
 Ces validations concernent uniquement le projet de développement.
@@ -119,7 +121,7 @@ Ces validations concernent uniquement le projet de développement.
 2. Configurer le Site URL `https://atlas-crypto-three.vercel.app` et les Redirect URLs, notamment `https://atlas-crypto-three.vercel.app/atelier/`.
 3. Vérifier les modèles d'e-mail de confirmation et de récupération, ainsi que les limites d'envoi adaptées aux tests.
 4. Créer un compte de test Production et valider inscription, confirmation, connexion, récupération, lecture, sauvegarde, conflit et suppression.
-5. Effectuer en DEV les contrôles complémentaires de concurrence/version (conflit de sauvegarde), de suppression et de récupération après reconnexion.
+5. Effectuer manuellement sur la Preview un dernier contrôle de déconnexion/reconnexion, de récupération après reconnexion et de conservation des deux portefeuilles ; les RPC de version, lecture croisée, suppression croisée et suppression propriétaire sont déjà contrôlées au niveau SQL sur DEV.
 6. Vérifier une dernière fois que la Preview utilise toujours `atelier-atlas-dev` et que la cible Production utilise exclusivement `atelier-atlas-prod`.
 7. Terminer la recette Auth Production : inscription, confirmation, connexion, récupération, lecture, sauvegarde, conflit et suppression sur le domaine public.
 8. Contrôler l'encyclopédie publique et le laboratoire Bitcoin sur Preview, puis exécuter la CI finale.
