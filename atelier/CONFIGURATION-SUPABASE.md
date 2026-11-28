@@ -75,7 +75,7 @@ Ne jamais commiter `.env.local`. Ne pas utiliser de clé secrète.
 
 ## 4. Migrations exécutées dans les projets de développement et de production
 
-Les deux migrations suivantes ont été exécutées, dans le même ordre, dans `atelier-atlas-dev` et `atelier-atlas-prod` :
+Les trois migrations suivantes ont été exécutées, dans le même ordre, dans `atelier-atlas-dev` et `atelier-atlas-prod` :
 
 1. `supabase/migrations/20261128230000_profiles.sql`
    - crée la table `profiles` ;
@@ -88,6 +88,11 @@ Les deux migrations suivantes ont été exécutées, dans le même ordre, dans `
    - crée les fonctions RPC `get_my_portfolio`, `save_my_portfolio` et `delete_my_portfolio` ;
    - utilise `auth.uid()` pour identifier le propriétaire ;
    - impose un contrôle de version optimiste et des limites de taille/structure.
+
+3. `supabase/migrations/20261129001000_harden_rls_event_trigger_acl.sql`
+   - retire les droits `EXECUTE` navigateur sur la fonction technique `rls_auto_enable()` lorsqu'elle existe ;
+   - conserve le déclencheur DDL et son activation RLS automatique ;
+   - n'a pas d'effet sur Production si la fonction optionnelle n'y est pas installée.
 
 Sur le projet de production, le contrôle après migration a confirmé les deux tables attendues et RLS actif sur chacune. `profiles` possède les politiques SELECT/UPDATE basées sur `auth.uid()`. `user_portfolios` ne possède volontairement aucune politique de table : les privilèges directs des rôles navigateur sont révoqués et l'accès passe par les trois fonctions RPC réservées à `authenticated`.
 
