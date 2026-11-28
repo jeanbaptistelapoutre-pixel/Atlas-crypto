@@ -10,6 +10,7 @@
   let marketsUpdatedAt = null;
   let marketBusy = false;
   let tradeSide = 'buy';
+  let tradeInputMode = 'quote';
   let currentPreview = null;
   let historyInfo = null;
   let historyPoints = [];
@@ -48,10 +49,12 @@
     marketStateText.textContent = message;
   }
   function canTrade() {
-    return markets.length > 0 && marketsUpdatedAt && (Date.now() - Date.parse(marketsUpdatedAt) < 120000);
+    const receivedAt=Date.parse(marketsUpdatedAt||'');
+    const age=Date.now()-receivedAt;
+    return markets.length>0&&Number.isFinite(receivedAt)&&age>=0&&age<120000;
   }
-  function save() {
-    store.save(portfolio);
+  function save(nextPortfolio=portfolio) {
+    store.save(nextPortfolio);
   }
   function download(filename, content, type) {
     const blob = new Blob([content], {type});
@@ -122,29 +125,27 @@
   }
 
   function renderAllocation(valuation) {
-    const bar=$('#allocation-bar');
+    const svg=$('#allocation-donut');
+    const slices=$('#allocation-donut-slices');
     const list=$('#allocation-list');
     const total=$('#allocation-total');
     const status=$('#allocation-status');
+    const centerShare=$('#allocation-donut-share');
+    const centerCaption=$('#allocation-donut-caption');
     const allocation=engine.buildPortfolioAllocation(portfolio,valuation);
     if(!allocation.complete) {
-      bar.innerHTML='';
+      slices.innerHTML='';
+      centerShare.textContent='—';
+      centerCaption.textContent='COURS INCOMPLETS';
       list.innerHTML='<div class="allocation-unavailable">Répartition indisponible tant que tous les cours nécessaires ne sont pas reçus.</div>';
       total.textContent='Indisponible';
-      bar.setAttribute('aria-label','Répartition indisponible : valorisation partielle.');
+      svg.setAttribute('aria-label','Répartition indisponible : valorisation partielle.');
       status.textContent='Aucune pondération approximative n’est affichée. Les positions dont le cours manque restent exclues jusqu’à la réception de données complètes.';
       return;
     }
     const colors={
-      USDC:'#848e9c',
-      BTC:'#2962ff',
-      ETH:'#4777e8',
-      SOL:'#5e8be8',
-      XRP:'#739de0',
-      BNB:'#87add8',
-      DOGE:'#9bbbd3',
-      ADA:'#aec9ce',
-      LINK:'#c0d7d9'
+      USDC:'#848e9c',BTC:'#2962ff',ETH:'#4777e8',SOL:'#5e8be8',XRP:'#739de0',
+      BNB:'#87add8',DOGE:'#9bbbd3',ADA:'#aec9ce',LINK:'#c0d7d9'
     };
     const names=Object.fromEntries(window.AtlasMarketData.assets.map(asset=>[asset.symbol,asset.name]));
     const items=[...allocation.items].sort((a,b)=>{
@@ -153,18 +154,25 @@
     });
     const colorFor=symbol=>colors[symbol]||'#91a8c7';
     const aria=items.map(item=>(item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol))+' '+fmt.formatPct(item.shareBps/100)).join(', ');
-    bar.innerHTML=items.map(item=>{
+    const radius=79;
+    const circumference=2*Math.PI*radius;
+    let offset=0;
+    slices.innerHTML=items.map(item=>{
+      const length=circumference*item.shareBps/10000;
       const color=colorFor(item.symbol);
-      const title=(item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol))+' · '+fmt.formatPct(item.shareBps/100)+' · '+fmt.formatUsdc(item.valueMicro);
-      return '<span class="allocation-segment" style="width:'+(item.shareBps/100).toFixed(2)+'%;background:'+color+'" title="'+fmt.escapeHtml(title)+'" aria-hidden="true"></span>';
+      const circle='<circle class="allocation-donut-slice" cx="110" cy="110" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="27" stroke-dasharray="'+length.toFixed(3)+' '+(circumference-length).toFixed(3)+'" stroke-dashoffset="'+(-offset).toFixed(3)+'"/>';
+      offset+=length;
+      return circle;
     }).join('');
-    bar.setAttribute('aria-label','Répartition du portefeuille : '+aria+'.');
+    centerShare.textContent='100 %';
+    centerCaption.textContent='DU PORTEFEUILLE';
     list.innerHTML=items.map(item=>{
       const color=colorFor(item.symbol);
       const name=item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol);
       return '<div class="allocation-item"><span class="allocation-dot" style="background:'+color+'" aria-hidden="true"></span><div class="allocation-name"><strong>'+fmt.escapeHtml(name)+'</strong><small>'+fmt.escapeHtml(item.symbol)+'</small></div><div class="allocation-values"><strong>'+fmt.formatPct(item.shareBps/100)+'</strong><small>'+fmt.formatUsdc(item.valueMicro)+'</small></div></div>';
     }).join('');
     total.textContent=fmt.formatUsdc(allocation.totalValueMicro);
+    svg.setAttribute('aria-label','Répartition du portefeuille : '+aria+'. Total : '+fmt.formatUsdc(allocation.totalValueMicro)+'.');
     status.textContent='Répartition calculée sur la valeur de marché actuelle, liquidités incluses. Les pondérations sont arrondies au centième et totalisent exactement 100,00 %.';
   }
 
@@ -410,6 +418,7 @@
     }
     renderTradeAssetOptions(symbol);
     tradeSide='buy';
+    tradeInputMode='quote';
     $('#trade-amount').value='';
     $('#trade-error').textContent='';
     updateTradeSide();
@@ -423,18 +432,44 @@
       button.classList.toggle('active',active);
       button.setAttribute('aria-pressed',String(active));
     });
-    $('#trade-amount-label').textContent=tradeSide==='buy'?'Montant à investir (hors frais)':'Quantité à vendre';
-    $('#trade-amount-unit').textContent=tradeSide==='buy'?'USDC':$('#trade-asset').value;
-    $('#trade-balance-label').textContent=tradeSide==='buy'?'Solde disponible':'Quantité disponible';
+    document.querySelectorAll('[data-input-mode]').forEach(button=>{
+      const active=button.dataset.inputMode===tradeInputMode;
+      button.classList.toggle('active',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
+    const symbol=$('#trade-asset').value;
+    const quoteMode=tradeInputMode==='quote';
+    $('#trade-amount-label').textContent=tradeSide==='buy'
+      ?(quoteMode?'Montant à investir (hors frais)':'Quantité à acheter')
+      :(quoteMode?'Montant brut à vendre (estimé)':'Quantité à vendre');
+    $('#trade-amount-unit').textContent=quoteMode?'USDC':symbol;
+    $('#trade-amount').placeholder=quoteMode?'0.00':'0.00000000';
+    $('#trade-amount').step=quoteMode?'0.000001':'0.00000001';
+    $('#trade-mode-asset').textContent='En '+symbol;
+    $('#trade-balance-label').textContent=tradeSide==='buy'
+      ?'Solde disponible'
+      :(quoteMode?'Valeur vendable estimée':'Quantité disponible');
     $('#preview-total-label').textContent=tradeSide==='buy'?'Total débité':'Net crédité';
+    $('#preview-gross-label').textContent=tradeSide==='sell'&&quoteMode?'Montant brut obtenu':'Montant brut';
     const submit=$('#trade-submit');
     submit.classList.toggle('buy-action',tradeSide==='buy');
     submit.classList.toggle('sell-action',tradeSide==='sell');
     submit.textContent=tradeSide==='buy'?'Confirmer l’achat simulé':'Confirmer la vente simulée';
-    $('#trade-warning').textContent='Exécution simulée au dernier prix public reçu. Le spread et le slippage réels ne sont pas modélisés dans cette première version.';
-    const symbol=$('#trade-asset').value;
+    const warning='Exécution simulée au dernier prix public reçu. Le spread et le slippage réels ne sont pas modélisés dans cette première version.';
+    const precision=' Les quantités sont limitées à 8 décimales et les montants USDC à 6 décimales.';
+    $('#trade-warning').textContent=warning+(tradeSide==='sell'&&quoteMode?' Le montant saisi sert de cible : la quantité est arrondie à l’inférieur, le montant brut réel peut donc être légèrement inférieur.':'')+precision;
     const holding=portfolio.assets[symbol];
-    $('#trade-balance').textContent=tradeSide==='buy'?fmt.formatUsdc(portfolio.cashMicro):(holding?fmt.formatQty(engine.unitsToString(holding.quantityUnits,8,8),8)+' '+symbol:'0 '+symbol);
+    if(tradeSide==='buy') {
+      $('#trade-balance').textContent=fmt.formatUsdc(portfolio.cashMicro);
+    } else if(quoteMode) {
+      const market=marketBySymbol[symbol];
+      if(holding&&market) {
+        const value=engine.notionalMicro(BigInt(holding.quantityUnits),engine.parseUnits(market.price,8));
+        $('#trade-balance').textContent=fmt.formatUsdcPrecise(value.toString());
+      } else $('#trade-balance').textContent='Indisponible';
+    } else {
+      $('#trade-balance').textContent=holding?fmt.formatQty(engine.unitsToString(holding.quantityUnits,8,8),8)+' '+symbol:'0 '+symbol;
+    }
   }
 
   function renderTradePreview() {
@@ -454,9 +489,16 @@
       return;
     }
     try {
-      const preview=tradeSide==='buy'
-        ?engine.previewBuy(portfolio,symbol,amount,market.price)
-        :engine.previewSell(portfolio,symbol,amount,market.price);
+      let preview;
+      if(tradeSide==='buy') {
+        preview=tradeInputMode==='quote'
+          ?engine.previewBuy(portfolio,symbol,amount,market.price)
+          :engine.previewBuyByQuantity(portfolio,symbol,amount,market.price);
+      } else {
+        preview=tradeInputMode==='quote'
+          ?engine.previewSellByGross(portfolio,symbol,amount,market.price)
+          :engine.previewSell(portfolio,symbol,amount,market.price);
+      }
       currentPreview=preview;
       $('#preview-price').textContent=fmt.formatPrice(market.price);
       $('#preview-quantity').textContent=fmt.formatQty(engine.unitsToString(preview.quantityUnits,8,8),8)+' '+symbol;
@@ -508,9 +550,9 @@
   }
   function exportCsv() {
     if(!portfolio||!portfolio.transactions.length)return;
-    const rows=[['Date','Opération','Actif','Quantité','Prix de référence (USDC)','Montant brut (USDC)','Frais (USDC)','Débit/crédit net (USDC)','P&L réalisé (USDC)','Source']];
+    const rows=[['Date','Opération','Actif','Quantité','Prix de référence (USDC)','Montant brut (USDC)','Taux de commission (pb)','Frais (USDC)','Débit/crédit net (USDC)','P&L réalisé (USDC)','Source']];
     for(const tx of [...portfolio.transactions].reverse()) {
-      rows.push([tx.timestamp,tx.side==='buy'?'Achat':'Vente',tx.symbol,tx.quantity,tx.price,engine.unitsToString(tx.grossMicro,6,6),engine.unitsToString(tx.feeMicro,6,6),engine.unitsToString(tx.netMicro,6,6),engine.unitsToString(tx.realizedPnlMicro||'0',6,6),tx.source||'']);
+      rows.push([tx.timestamp,tx.side==='buy'?'Achat':'Vente',tx.symbol,tx.quantity,tx.price,engine.unitsToString(tx.grossMicro,6,6),tx.feeBps===undefined?'':tx.feeBps,engine.unitsToString(tx.feeMicro,6,6),engine.unitsToString(tx.netMicro,6,6),engine.unitsToString(tx.realizedPnlMicro||'0',6,6),tx.source||'']);
     }
     const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(';')).join('\r\n');
     download('atlas-atelier-transactions-'+new Date().toISOString().slice(0,10)+'.csv',csv,'text/csv;charset=utf-8');
@@ -570,8 +612,9 @@
     }
     $('#setup-error').textContent='';
     try {
-      portfolio=engine.createPortfolio($('#initial-capital').value);
-      save();
+      const created=engine.createPortfolio($('#initial-capital').value);
+      save(created);
+      portfolio=created;
       renderMode();
       refreshPerformanceHistory();
       setMarketState(markets.length?'success':'loading',markets.length?'Portefeuille créé. Les cours de référence sont disponibles.':'Portefeuille créé. En attente des cours de référence.');
@@ -596,23 +639,31 @@
   });
   $('#holdings-body').addEventListener('click',event=>{
     const button=event.target.closest('[data-holding-sell]');
-    if(button){openTrade(button.dataset.holdingSell);tradeSide='sell';updateTradeSide();$('#trade-amount').value='';renderTradePreview();}
+    if(button){openTrade(button.dataset.holdingSell);tradeSide='sell';tradeInputMode='asset';updateTradeSide();$('#trade-amount').value='';renderTradePreview();}
   });
   document.querySelectorAll('[data-side]').forEach(button=>button.addEventListener('click',()=>{
     tradeSide=button.dataset.side;
+    tradeInputMode=tradeSide==='buy'?'quote':'asset';
     $('#trade-amount').value='';
     updateTradeSide();
     renderTradePreview();
   }));
   $('#trade-asset').addEventListener('change',()=>{updateTradeSide();renderTradePreview();});
+  document.querySelectorAll('[data-input-mode]').forEach(button=>button.addEventListener('click',()=>{
+    tradeInputMode=button.dataset.inputMode;
+    $('#trade-amount').value='';
+    updateTradeSide();
+    renderTradePreview();
+    $('#trade-amount').focus();
+  }));
   $('#trade-amount').addEventListener('input',renderTradePreview);
   $('#trade-form').addEventListener('submit',event=>{
     event.preventDefault();
     if(!currentPreview||!canTrade())return;
     try {
       const result=engine.applyTrade(portfolio,currentPreview,{source:'Binance Spot'});
+      save(result.portfolio);
       portfolio=result.portfolio;
-      save();
       tradeDialog.close();
       renderDashboard();
       refreshPerformanceHistory();
@@ -632,8 +683,10 @@
   $('#settings-form').addEventListener('submit',event=>{
     event.preventDefault();
     try {
-      portfolio=engine.setFeeBps(portfolio,$('#fee-rate').value);
-      save();settingsDialog.close();renderDashboard();
+      const updated=engine.setFeeBps(portfolio,$('#fee-rate').value);
+      save(updated);
+      portfolio=updated;
+      settingsDialog.close();renderDashboard();
       setMarketState('success','Paramètres enregistrés. La nouvelle commission s’appliquera aux prochaines opérations.');
     } catch(error) {alert(error.message);}
   });
@@ -662,7 +715,7 @@
     try {
       const imported=store.parseBackup(await file.text());
       openConfirm('Remplacer le portefeuille actuel ?', 'La sauvegarde importée remplacera le portefeuille et son historique actuels dans ce navigateur.',()=>{
-        try {portfolio=imported;save();renderMode();refreshPerformanceHistory();setMarketState('success','Sauvegarde importée et enregistrée dans ce navigateur.');}
+        try {save(imported);portfolio=imported;renderMode();refreshPerformanceHistory();setMarketState('success','Sauvegarde importée et enregistrée dans ce navigateur.');}
         catch(error){alert(error.message);}
       });
     } catch(error) {alert(error.message);}

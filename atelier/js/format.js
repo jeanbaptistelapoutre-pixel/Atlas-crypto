@@ -1,9 +1,11 @@
 (() => {
   const money = new Intl.NumberFormat('fr-FR', {minimumFractionDigits:2, maximumFractionDigits:2});
+  const preciseMoney = new Intl.NumberFormat('fr-FR', {minimumFractionDigits:2, maximumFractionDigits:6});
   const quantity = new Intl.NumberFormat('fr-FR', {minimumFractionDigits:0, maximumFractionDigits:8});
   const price = new Intl.NumberFormat('fr-FR', {minimumFractionDigits:2, maximumFractionDigits:8});
   const pct = new Intl.NumberFormat('fr-FR', {minimumFractionDigits:2, maximumFractionDigits:2});
   const asNumber = (value) => {
+    if(value===null||value===undefined||value==='')return null;
     const n = Number(value);
     return Number.isFinite(n) ? n : null;
   };
@@ -13,6 +15,10 @@
   };
   const formatUsdc = (microUnits) => {
     try { return formatMoney(Number(BigInt(microUnits)) / 1e6); }
+    catch { return '—'; }
+  };
+  const formatUsdcPrecise = (microUnits) => {
+    try { return preciseMoney.format(Number(BigInt(microUnits)) / 1e6) + ' USDC'; }
     catch { return '—'; }
   };
   const formatQty = (value, max=8) => {
@@ -33,5 +39,5 @@
     return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short'}).format(date);
   };
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  window.AtlasFormat = {formatMoney,formatUsdc,formatQty,formatPrice,formatPct,formatDate,escapeHtml};
+  window.AtlasFormat = {formatMoney,formatUsdc,formatUsdcPrecise,formatQty,formatPrice,formatPct,formatDate,escapeHtml};
 })();

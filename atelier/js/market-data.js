@@ -13,7 +13,7 @@
     {symbol:'LINK',name:'Chainlink',pair:'LINKUSDC',mark:'⬡'}
   ];
   let cached=null;
-  let lastFetch=0;
+  let lastFetchMonotonic=null;
   let pending=null;
   async function fetchWithTimeout(url) {
     const controller=new AbortController();
@@ -31,15 +31,19 @@
     } finally {clearTimeout(timeout);}
   }
   function normalise(ticker,asset) {
-    const last=Number(ticker.lastPrice);
-    if(!Number.isFinite(last)||last<=0)return null;
+    const price=String(ticker?.lastPrice??'');
+    if(!/^[0-9]+(?:\\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)return null;
+    const change=Number(ticker.priceChangePercent);
     return {
       symbol:asset.symbol,name:asset.name,pair:asset.pair,mark:asset.mark,
-      price:String(ticker.lastPrice),
-      change24h:Number(ticker.priceChangePercent)||0,
+      price,
+      change24h:Number.isFinite(change)?change:null,
       fetchedAt:new Date().toISOString(),
       source:'Binance Spot'
     };
+  }
+  function monotonicNow() {
+    return typeof performance!=='undefined'&&typeof performance.now==='function'?performance.now():Date.now();
   }
   async function fetchBatch() {
     const symbols=ASSETS.map(asset=>asset.pair);
@@ -62,12 +66,14 @@
     return ASSETS.map(asset=>normalise(byPair.get(asset.pair)||{},asset)).filter(Boolean);
   }
   async function getMarkets({force=false}={}) {
-    if(!force&&cached&&Date.now()-lastFetch<REFRESH_MS)return cached;
+    const now=monotonicNow();
+    if(!force&&cached&&lastFetchMonotonic!==null&&now>=lastFetchMonotonic&&now-lastFetchMonotonic<REFRESH_MS)return cached;
     if(pending)return pending;
     pending=fetchBatch().then(items=>{
       if(!items.length)throw new Error('Aucun des actifs suivis ne dispose actuellement d’une paire USDC disponible sur la source.');
-      cached=items;lastFetch=Date.now();
-      return {items,updatedAt:new Date().toISOString(),source:'Binance Spot'};
+      cached={items,updatedAt:new Date().toISOString(),source:'Binance Spot'};
+      lastFetchMonotonic=monotonicNow();
+      return cached;
     }).finally(()=>{pending=null;});
     return pending;
   }

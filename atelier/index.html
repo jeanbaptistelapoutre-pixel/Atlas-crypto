@@ -144,8 +144,16 @@
               <div><span class="panel-kicker">EXPOSITION DU PORTEFEUILLE</span><h3 id="allocation-heading">Répartition des actifs</h3></div>
               <div class="allocation-heading-total"><span>VALEUR RÉPARTIE</span><strong id="allocation-total">—</strong></div>
             </div>
-            <div class="allocation-bar" id="allocation-bar" role="img" aria-label="Répartition du portefeuille en attente de valorisation"></div>
-            <div class="allocation-list" id="allocation-list"></div>
+            <div class="allocation-visual">
+              <svg class="allocation-donut" id="allocation-donut" viewBox="0 0 220 220" role="img" aria-label="Répartition du portefeuille en attente de valorisation">
+                <circle class="allocation-donut-track" cx="110" cy="110" r="79"></circle>
+                <g id="allocation-donut-slices" transform="rotate(-90 110 110)"></g>
+                <circle class="allocation-donut-hole" cx="110" cy="110" r="62"></circle>
+                <text class="allocation-donut-share" id="allocation-donut-share" x="110" y="106">—</text>
+                <text class="allocation-donut-caption" id="allocation-donut-caption" x="110" y="126">EN ATTENTE</text>
+              </svg>
+              <div class="allocation-list" id="allocation-list" aria-label="Détail de la répartition"></div>
+            </div>
             <p class="allocation-status" id="allocation-status">La répartition inclura les actifs détenus et les liquidités disponibles.</p>
           </section>
 
@@ -223,12 +231,16 @@
       <div class="trade-side-switch"><button type="button" data-side="buy" class="active">Acheter</button><button type="button" data-side="sell">Vendre</button></div>
       <label class="field-label" for="trade-asset">Actif</label><select id="trade-asset" required></select>
       <div class="trade-balance-line"><span id="trade-balance-label">Solde disponible</span><strong id="trade-balance">—</strong></div>
-      <label class="field-label" for="trade-amount" id="trade-amount-label">Montant à investir</label>
-      <div class="trade-amount-wrap"><input id="trade-amount" type="number" min="0" step="any" placeholder="0.00" required><span id="trade-amount-unit">USDC</span></div>
+      <div class="trade-input-modes" role="group" aria-label="Unité de saisie">
+        <button type="button" data-input-mode="quote" class="active" aria-pressed="true">En USDC</button>
+        <button type="button" data-input-mode="asset" id="trade-mode-asset" aria-pressed="false">En actif</button>
+      </div>
+      <label class="field-label" for="trade-amount" id="trade-amount-label">Montant à investir (hors frais)</label>
+      <div class="trade-amount-wrap"><input id="trade-amount" type="number" min="0" step="0.000001" inputmode="decimal" placeholder="0.00" required><span id="trade-amount-unit">USDC</span></div>
       <div class="trade-preview">
         <div><span>Prix de référence</span><strong id="preview-price">—</strong></div>
         <div><span>Quantité estimée</span><strong id="preview-quantity">—</strong></div>
-        <div><span>Montant brut</span><strong id="preview-gross">—</strong></div>
+        <div><span id="preview-gross-label">Montant brut</span><strong id="preview-gross">—</strong></div>
         <div><span>Frais simulés</span><strong id="preview-fee">—</strong></div>
         <div class="preview-total"><span id="preview-total-label">Total débité</span><strong id="preview-total">—</strong></div>
       </div>

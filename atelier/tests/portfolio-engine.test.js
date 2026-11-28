@@ -25,10 +25,10 @@ test('buy debits gross amount plus simulated fee and records a position',()=>{
   const start=engine.createPortfolio('10000');
   const preview=engine.previewBuy(start,'BTC','1000','60000');
   const bought=engine.applyTrade(start,preview).portfolio;
-  assert.equal(bought.cashMicro,'8999000401');
-  assert.equal(bought.totalFeesMicro,'999999');
+  assert.equal(bought.cashMicro,'8999000400');
+  assert.equal(bought.totalFeesMicro,'1000000');
   assert.equal(Boolean(bought.assets.BTC),true);
-  assert.equal(bought.assets.BTC.costBasisMicro,'1000999599');
+  assert.equal(bought.assets.BTC.costBasisMicro,'1000999600');
   assert.equal(engine.safePortfolio(bought),true);
 });
 
@@ -306,4 +306,76 @@ test('benchmark series never turns a zero reference price into a 100 percent los
     '10000000000','BTC'
   );
   assert.deepEqual(Array.from(benchmark.points,point=>point.timestamp),[firstClose]);
+});
+
+test('rounds simulated fees to the nearest micro-USDC with half ties upward',()=>{
+  const engine=loadEngine();
+  assert.equal(engine.feeMicro(499n,10).toString(),'0');
+  assert.equal(engine.feeMicro(500n,10).toString(),'1');
+  assert.equal(engine.feeMicro(1500n,10).toString(),'2');
+  assert.equal(engine.feeMicro(999999600n,10).toString(),'1000000');
+});
+
+test('stores and validates the exact fee rate applied to each new transaction',()=>{
+  const engine=loadEngine();
+  let portfolio=engine.createPortfolio('10000');
+  portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','1000','60000')).portfolio;
+  assert.equal(portfolio.transactions[0].feeBps,10);
+  assert.equal(engine.safePortfolio(portfolio),true);
+  const tampered=JSON.parse(JSON.stringify(portfolio));
+  tampered.transactions[0].feeBps=11;
+  assert.equal(engine.safePortfolio(tampered),false);
+});
+
+test('supports buy entry by asset quantity and calculates quote amount plus fee',()=>{
+  const engine=loadEngine();
+  const portfolio=engine.createPortfolio('10000');
+  const preview=engine.previewBuyByQuantity(portfolio,'BTC','0.01','60000');
+  assert.equal(preview.quantityUnits,'1000000');
+  assert.equal(preview.grossMicro,'600000000');
+  assert.equal(preview.feeMicro,'600000');
+  assert.equal(preview.netMicro,'600600000');
+});
+
+test('supports sell entry by target USDC gross and rounds resulting quantity down',()=>{
+  const engine=loadEngine();
+  let portfolio=engine.createPortfolio('10000');
+  portfolio=engine.applyTrade(portfolio,engine.previewBuyByQuantity(portfolio,'BTC','0.02','60000')).portfolio;
+  const preview=engine.previewSellByGross(portfolio,'BTC','600','60000');
+  assert.equal(preview.quantityUnits,'1000000');
+  assert.equal(preview.grossMicro,'600000000');
+  assert.equal(preview.feeMicro,'600000');
+  assert.equal(preview.netMicro,'599400000');
+  const lower=engine.previewSellByGross(portfolio,'BTC','1','60000');
+  assert.ok(BigInt(lower.grossMicro)<=1000000n);
+});
+
+test('rejects a sale whose calculated gross amount is below one micro-USDC',()=>{
+  const engine=loadEngine();
+  const portfolio={...engine.createPortfolio('10000'),assets:{BTC:{quantityUnits:'1',costBasisMicro:'1'}}};
+  assert.throws(()=>engine.previewSell(portfolio,'BTC','0.00000001','0.00000001'),/précision monétaire/);
+});
+
+test('selling the displayed full position value closes the entire position',()=>{
+  const engine=loadEngine();
+  let portfolio=engine.createPortfolio('10000');
+  portfolio=engine.applyTrade(portfolio,engine.previewBuyByQuantity(portfolio,'BTC','0.01234567','60000')).portfolio;
+  const held=BigInt(portfolio.assets.BTC.quantityUnits);
+  const sellable=engine.notionalMicro(held,engine.parseUnits('60000',8));
+  const preview=engine.previewSellByGross(portfolio,'BTC',engine.unitsToString(sellable,6,6),'60000');
+  assert.equal(BigInt(preview.quantityUnits),held);
+});
+
+test('rejects sell-by-value requests smaller than one tradable quantity unit',()=>{
+  const engine=loadEngine();
+  let portfolio=engine.createPortfolio('10000');
+  portfolio=engine.applyTrade(portfolio,engine.previewBuyByQuantity(portfolio,'BTC','0.00000001','60000')).portfolio;
+  assert.throws(()=>engine.previewSellByGross(portfolio,'BTC','0.000001','60000'),/quantité négociable/);
+});
+
+test('refuses trades once the 10,000 transaction history limit is reached',()=>{
+  const engine=loadEngine();
+  const portfolio=engine.createPortfolio('10000');
+  portfolio.transactions=Array.from({length:10000},(_,index)=>({id:String(index)}));
+  assert.throws(()=>engine.applyTrade(portfolio,{}),/10 000 opérations/);
 });

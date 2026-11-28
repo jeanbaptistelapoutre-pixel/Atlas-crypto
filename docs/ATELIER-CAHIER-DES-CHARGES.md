@@ -71,12 +71,14 @@ La page d'accueil de l'Atelier présente sa promesse, les quatre modules, l'éta
 - P&L total, P&L réalisé et P&L latent.
 - Courbe de valorisation avec période sélectionnable, dès que les données historiques nécessaires sont disponibles.
 - Répartition par actif et liquidités disponibles ; les pondérations doivent inclure l'USDC, être calculées sur une valorisation complète et totaliser exactement 100,00 % après arrondi au centième. Si un cours manque, ne pas afficher une répartition présentée comme complète.
+- Présentation visuelle de la répartition sous forme d'un diagramme circulaire en anneau (donut), accompagné d'une légende lisible donnant pour chaque actif sa pondération et sa valeur en USDC ; conserver une alternative textuelle accessible.
 - Positions principales et dernière activité.
 - Indication visible de la date/heure de la dernière mise à jour des cours.
 
 **Acheter / vendre**
 - Sélection de l'actif.
-- Saisie par montant en USDC ou quantité d'actif.
+- Saisie par montant en USDC ou quantité d'actif, pour les achats comme pour les ventes.
+- Pour une vente saisie en USDC, convertir la valeur cible en quantité négociable à 8 décimales, arrondie à l'inférieur, et afficher le montant brut réellement obtenu.
 - Côté achat/vente.
 - Aperçu avant validation : cours de référence, quantité estimée, montant brut, commission simulée, total débité ou crédité.
 - Vérification des soldes, montants positifs, précision, minimum d'ordre et disponibilité des données.
@@ -99,7 +101,10 @@ La page d'accueil de l'Atelier présente sa promesse, les quatre modules, l'éta
 
 ### 4.4 Règles comptables et de calcul
 - Les montants sont calculés en précision décimale contrôlée ; éviter les erreurs d'arrondi liées aux opérations binaires naïves en virgule flottante.
-- Chaque transaction est immuable dans l'historique ; une correction ultérieure doit être tracée, pas silencieuse.
+- Précision interne : 6 décimales pour USDC et 8 pour les quantités/prix. Le notionnel est tronqué à l'unité micro-USDC inférieure pour ne jamais créer de cash par arrondi ; les commissions sont arrondies au micro-USDC le plus proche, avec les demi-unités arrondies au supérieur.
+- Une opération dont le notionnel calculé est inférieur à 0,000001 USDC est refusée explicitement ; cette limite est liée à la précision interne et ne prétend pas reproduire les minimums d'ordre d'une plateforme.
+- Les transactions historiques plus anciennes, qui ne contiennent pas le taux de commission appliqué, restent compatibles ; leurs frais enregistrés sont conservés et contrôlés dans la limite maximale du modèle, sans prétendre reconstituer le taux d'origine.
+- Chaque transaction est immuable dans l'historique ; une correction ultérieure doit être tracée, pas silencieuse. Les nouvelles transactions enregistrent le taux de commission effectivement appliqué (`feeBps`).
 - Les achats augmentent la quantité détenue et réduisent le solde cash du montant brut + frais.
 - Les ventes sont limitées à la quantité disponible ; elles réduisent les unités détenues et augmentent le cash du produit net de frais.
 - Le prix de revient de la position utilise une méthode documentée et constante. Pour le MVP : coût moyen pondéré, frais d'achat inclus dans le coût d'acquisition.
@@ -153,6 +158,9 @@ Avant l'intégration, comparer les fournisseurs selon :
 - attribution de la source et droit d'usage des données.
 
 L'adaptateur `market-data.js` doit exposer une interface stable et gérer les erreurs, les limites de fréquence, le cache, les valeurs manquantes et les données périmées. Aucun secret d'API privé ne doit être placé dans le JavaScript public.
+- Le cache mémoire des cours conserve une réponse stable (`items`, `updatedAt`, `source`) aussi bien lors d'une récupération réseau que lors d'un cache hit ; le renouvellement de 60 secondes s'appuie sur une horloge monotone pour ne pas être faussé par un recul de l'horloge système.
+- Une valeur de variation 24 h absente ou invalide reste indisponible et ne doit pas être remplacée par `0 %`. Une position dont le cours est absent rend la valorisation globale et le diagramme de répartition explicitement incomplets ; les opérations sont suspendues quand les cours sont vieux, futurs ou invalidement horodatés.
+- Le cache historique est validé à la lecture : actifs autorisés uniquement, clôtures triées et dédupliquées, dates futures et prix nuls ou invalides exclus. Après une erreur de récupération, une nouvelle tentative peut être effectuée au bout de 5 minutes ; après un contrôle sans erreur, le contrôle périodique est espacé de 6 heures.
 
 ## 7. Qualité, pédagogie et sécurité produit
 

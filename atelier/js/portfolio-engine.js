@@ -30,8 +30,9 @@
   function quantityUnits(grossMicro, priceUnits) {
     return (BigInt(grossMicro) * ASSET_SCALE * PRICE_SCALE) / (MONEY_SCALE * BigInt(priceUnits));
   }
+  // Fees are rounded to the nearest micro-USDC; exact half-micro ties round upward.
   function feeMicro(grossMicro, feeBps) {
-    return (BigInt(grossMicro) * BigInt(feeBps)) / 10000n;
+    return (BigInt(grossMicro) * BigInt(feeBps) + 5000n) / 10000n;
   }
   function safePortfolio(portfolio, allowedSymbols=null) {
     const unsigned=value=>typeof value==='string'&&/^[0-9]+$/.test(value);
@@ -75,7 +76,8 @@
         const gross=BigInt(tx.grossMicro);
         const fee=BigInt(tx.feeMicro);
         const net=BigInt(tx.netMicro);
-        if(quantity<=0n||price<=0n||gross<=0n||fee>(gross*200n)/10000n||notionalMicro(quantity,price)!==gross) return false;
+        if(quantity<=0n||price<=0n||gross<=0n||fee>feeMicro(gross,200)||notionalMicro(quantity,price)!==gross) return false;
+        if(tx.feeBps!==undefined&&(!Number.isInteger(tx.feeBps)||tx.feeBps<0||tx.feeBps>200||fee!==feeMicro(gross,tx.feeBps)))return false;
         expectedFees+=fee;
         const holding=expectedAssets[tx.symbol]||(expectedAssets[tx.symbol]={quantityUnits:0n,costBasisMicro:0n});
         if(tx.side==='buy') {
@@ -130,33 +132,60 @@
   function assertFeeRate(portfolio) {
     if(!Number.isInteger(portfolio?.feeBps)||portfolio.feeBps<0||portfolio.feeBps>200)throw new Error('Commission simulée invalide.');
   }
+  function buildTradePreview(portfolio,symbol,side,quantity,price) {
+    if(quantity<=0n||price<=0n)throw new Error('Le prix et la quantité doivent être supérieurs à zéro.');
+    const gross=notionalMicro(quantity,price);
+    if(gross<=0n)throw new Error('Le montant brut est inférieur à la précision monétaire de 0,000001 USDC.');
+    const fee=feeMicro(gross,portfolio.feeBps);
+    const net=side==='buy'?gross+fee:gross-fee;
+    if(side==='buy') {
+      if(net>BigInt(portfolio.cashMicro))throw new Error('Solde USDC insuffisant pour couvrir le montant et les frais.');
+    } else {
+      const holding=portfolio.assets[symbol];
+      if(!holding||quantity>BigInt(holding.quantityUnits))throw new Error('La quantité dépasse les actifs disponibles.');
+    }
+    return {symbol,side,priceUnits:price.toString(),quantityUnits:quantity.toString(),grossMicro:gross.toString(),feeMicro:fee.toString(),netMicro:net.toString()};
+  }
   function previewBuy(portfolio, symbol, grossInput, priceInput) {
     assertTradableSymbol(symbol);
     assertFeeRate(portfolio);
-    const grossInputMicro = parseUnits(grossInput,6);
-    const price = parseUnits(priceInput,8);
-    const qty = quantityUnits(grossInputMicro,price);
-    if(qty<=0n)throw new Error('Le montant est trop faible pour obtenir une quantité négociable.');
-    const gross = notionalMicro(qty,price);
-    const fee = feeMicro(gross,portfolio.feeBps);
-    const total = gross+fee;
-    if(total>BigInt(portfolio.cashMicro))throw new Error('Solde USDC insuffisant pour couvrir le montant et les frais.');
-    return {symbol,side:'buy',priceUnits:price.toString(),quantityUnits:qty.toString(),grossMicro:gross.toString(),feeMicro:fee.toString(),netMicro:total.toString()};
+    const grossInputMicro=parseUnits(grossInput,6);
+    const price=parseUnits(priceInput,8);
+    const quantity=quantityUnits(grossInputMicro,price);
+    if(quantity<=0n)throw new Error('Le montant est trop faible pour obtenir une quantité négociable à 8 décimales.');
+    return buildTradePreview(portfolio,symbol,'buy',quantity,price);
+  }
+  function previewBuyByQuantity(portfolio,symbol,quantityInput,priceInput) {
+    assertTradableSymbol(symbol);
+    assertFeeRate(portfolio);
+    const quantity=parseUnits(quantityInput,8);
+    const price=parseUnits(priceInput,8);
+    return buildTradePreview(portfolio,symbol,'buy',quantity,price);
   }
   function previewSell(portfolio, symbol, quantityInput, priceInput) {
     assertTradableSymbol(symbol);
     assertFeeRate(portfolio);
-    const quantity = parseUnits(quantityInput,8);
-    const price = parseUnits(priceInput,8);
-    const holding = portfolio.assets[symbol];
-    if(!holding || quantity>BigInt(holding.quantityUnits))throw new Error('La quantité dépasse les actifs disponibles.');
-    const gross = notionalMicro(quantity,price);
-    const fee = feeMicro(gross,portfolio.feeBps);
-    const net = gross-fee;
-    if(net<0n)throw new Error('Les frais dépassent le produit de vente.');
-    return {symbol,side:'sell',priceUnits:price.toString(),quantityUnits:quantity.toString(),grossMicro:gross.toString(),feeMicro:fee.toString(),netMicro:net.toString()};
+    const quantity=parseUnits(quantityInput,8);
+    const price=parseUnits(priceInput,8);
+    return buildTradePreview(portfolio,symbol,'sell',quantity,price);
+  }
+  function previewSellByGross(portfolio,symbol,grossInput,priceInput) {
+    assertTradableSymbol(symbol);
+    assertFeeRate(portfolio);
+    const grossInputMicro=parseUnits(grossInput,6);
+    const price=parseUnits(priceInput,8);
+    const holding=portfolio.assets[symbol];
+    if(!holding)throw new Error('Aucun actif disponible à vendre.');
+    const heldQuantity=BigInt(holding.quantityUnits);
+    const availableGross=notionalMicro(heldQuantity,price);
+    // Preserve the final unit when the user enters the displayed value of the full position.
+    const quantity=grossInputMicro===availableGross?heldQuantity:quantityUnits(grossInputMicro,price);
+    if(quantity<=0n)throw new Error('Le montant est trop faible pour obtenir une quantité négociable à 8 décimales.');
+    return buildTradePreview(portfolio,symbol,'sell',quantity,price);
   }
   function applyTrade(portfolio, preview, metadata={}) {
+    if(!Array.isArray(portfolio?.transactions))throw new Error('Historique du portefeuille invalide.');
+    if(portfolio.transactions.length>=10000)throw new Error('La limite de 10 000 opérations est atteinte. Exportez votre historique avant de réinitialiser le portefeuille.');
     if(!preview||!['buy','sell'].includes(preview.side))throw new Error('Aperçu d’opération invalide.');
     assertTradableSymbol(preview.symbol);
     assertFeeRate(portfolio);
@@ -213,6 +242,7 @@
       feeMicro:fee.toString(),
       netMicro:net.toString(),
       realizedPnlMicro:realized.toString(),
+      feeBps:next.feeBps,
       source:typeof metadata.source==='string'&&metadata.source.trim()?metadata.source.trim().slice(0,100):'Binance Spot'
     };
     next.transactions.unshift(transaction);
@@ -368,5 +398,5 @@
     if(percent>200n)throw new Error('La commission doit être comprise entre 0 et 2 %.');
     return {...portfolio,feeBps:Number(percent)};
   }
-  window.AtlasPortfolioEngine={MONEY_SCALE,ASSET_SCALE,PRICE_SCALE,parseUnits,unitsToString,notionalMicro,quantityUnits,feeMicro,createPortfolio,previewBuy,previewSell,applyTrade,valuePortfolio,buildDailyPerformance,buildBenchmarkPerformance,buildPortfolioAllocation,setFeeBps,safePortfolio};
+  window.AtlasPortfolioEngine={MONEY_SCALE,ASSET_SCALE,PRICE_SCALE,parseUnits,unitsToString,notionalMicro,quantityUnits,feeMicro,createPortfolio,previewBuy,previewBuyByQuantity,previewSell,previewSellByGross,applyTrade,valuePortfolio,buildDailyPerformance,buildBenchmarkPerformance,buildPortfolioAllocation,setFeeBps,safePortfolio};
 })();

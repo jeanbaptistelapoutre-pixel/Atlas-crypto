@@ -5,6 +5,8 @@
   const MAX_DAYS=1000;
   const CACHE_KEY='atlas-atelier-history-v1';
   const TIMEOUT_MS=12000;
+  const RETRY_AFTER_ERROR_MS=5*60*1000;
+  const SUCCESS_RECHECK_MS=6*60*60*1000;
 
   async function request(url) {
     const controller=new AbortController();
@@ -25,14 +27,38 @@
     } finally {clearTimeout(timeout);}
   }
 
+  function emptyCache(portfolio) {
+    return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,checkedWithErrors:false,lastSuccessAt:null,candles:{}};
+  }
+
   function readCache(portfolio) {
     try {
       const raw=localStorage.getItem(CACHE_KEY);
-      if(!raw)return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,lastSuccessAt:null,candles:{}};
+      if(!raw)return emptyCache(portfolio);
       const data=JSON.parse(raw);
-      if(data.version!==1||data.createdAt!==portfolio.createdAt||!data.candles||typeof data.candles!=='object')return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,lastSuccessAt:null,candles:{}};
-      return data;
-    } catch { return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,lastSuccessAt:null,candles:{}}; }
+      if(!data||data.version!==1||data.createdAt!==portfolio.createdAt||!data.candles||typeof data.candles!=='object'||Array.isArray(data.candles))return emptyCache(portfolio);
+      const now=Date.now();
+      const candles={};
+      for(const asset of window.AtlasMarketData.assets) {
+        const rows=Array.isArray(data.candles[asset.symbol])?data.candles[asset.symbol]:[];
+        const byTime=new Map();
+        for(const row of rows) {
+          if(!Array.isArray(row)||row.length!==2)continue;
+          const timestamp=Number(row[0]);
+          const price=String(row[1]);
+          if(!Number.isSafeInteger(timestamp)||timestamp<=0||timestamp>now-1||!/^[0-9]+(?:\\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)continue;
+          byTime.set(timestamp,[timestamp,price]);
+        }
+        const clean=[...byTime.values()].sort((a,b)=>a[0]-b[0]).slice(-MAX_DAYS);
+        if(clean.length)candles[asset.symbol]=clean;
+      }
+      const checkedDay=Number.isSafeInteger(data.checkedDay)&&data.checkedDay>=0&&data.checkedDay<=now?data.checkedDay:0;
+      const rawCheckedAt=Number(data.checkedAt);
+      const checkedAt=Number.isFinite(rawCheckedAt)&&rawCheckedAt>=0&&rawCheckedAt<=now?rawCheckedAt:0;
+      const lastTime=typeof data.lastSuccessAt==='string'?Date.parse(data.lastSuccessAt):NaN;
+      const lastSuccessAt=Number.isFinite(lastTime)&&lastTime<=now?new Date(lastTime).toISOString():null;
+      return {version:1,createdAt:portfolio.createdAt,checkedDay,checkedAt,checkedWithErrors:data.checkedWithErrors===true,lastSuccessAt,candles};
+    } catch { return emptyCache(portfolio); }
   }
 
   function writeCache(cache) {
@@ -64,9 +90,12 @@
     const rangeStart=Math.max(Math.floor(createdAt/DAY)*DAY,maxStart);
     const truncated=createdAt<rangeStart;
     const cache=readCache(portfolio);
-    const shouldCheckToday=force||Number(cache.checkedDay)!==todayStart||(now-Number(cache.checkedAt||0)>6*60*60*1000);
+    const elapsedSinceCheck=now-Number(cache.checkedAt||0);
+    const retryDue=cache.checkedWithErrors===true?(elapsedSinceCheck<0||elapsedSinceCheck>=RETRY_AFTER_ERROR_MS):(elapsedSinceCheck<0||elapsedSinceCheck>=SUCCESS_RECHECK_MS);
+    const shouldCheckToday=force||Number(cache.checkedDay)!==todayStart||retryDue;
     const errors=[];
     const results={};
+    let attemptedRefresh=false;
 
     const updates=await Promise.all(symbols.map(async symbol=>{
       const asset=assetBySymbol[symbol];
@@ -75,6 +104,7 @@
       const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
       const start=lastClose?lastClose+1:rangeStart;
       if(shouldCheckToday||!merged.length) {
+        attemptedRefresh=true;
         try {
           const fresh=await fetchAssetHistory(asset,start,now);
           const byTime=new Map(merged.map(row=>[Number(row[0]),row]));
@@ -93,8 +123,12 @@
     });
     cache.version=1;
     cache.createdAt=portfolio.createdAt;
-    cache.checkedDay=todayStart;
-    cache.checkedAt=now;
+    // Do not postpone a failed request's retry window on page reloads that only serve cached rows.
+    if(attemptedRefresh) {
+      cache.checkedDay=todayStart;
+      cache.checkedAt=now;
+      cache.checkedWithErrors=errors.length>0;
+    }
     if(cache.lastSuccessAt===undefined)cache.lastSuccessAt=null;
     writeCache(cache);
 
