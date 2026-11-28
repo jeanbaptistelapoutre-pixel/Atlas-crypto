@@ -29,9 +29,13 @@ L’Atelier est un espace séparé sous `atelier/`, accessible depuis la navigat
 
 Les données de marché ne sont pas un prix d’exécution garanti. Le MVP n’émule ni la profondeur complète du carnet, ni le spread réel, ni le slippage. Les benchmarks représentent des simulations achat-conservation, pas une promesse ni une recommandation de performance.
 
-Le portefeuille et le délai de reprise des appels Binance sont conservés dans le stockage local du navigateur : ils ne sont pas synchronisés entre appareils et peuvent être effacés par l’utilisateur, le navigateur ou une politique de stockage. Les limites Binance étant appliquées à l’adresse IP, ce verrouillage local protège les onglets et sessions du même profil, mais ne centralise pas les requêtes de plusieurs utilisateurs ou appareils partageant une IP. Une mise à l’échelle publique nécessitera un proxy/cache serveur et une limitation centralisée. En cas de stockage indisponible, le mécanisme conserve un état en mémoire pour la session active.
+Le portefeuille est désormais prévu pour une sauvegarde cloud Supabase associée au compte connecté ; une copie locale par utilisateur sert de secours. La synchronisation utilise des contrôles de version pour détecter les modifications concurrentes. Les limites Binance étant appliquées à l’adresse IP, ce verrouillage local protège les onglets et sessions du même profil, mais ne centralise pas les requêtes de plusieurs utilisateurs ou appareils partageant une IP. Une mise à l’échelle publique nécessitera un proxy/cache serveur et une limitation centralisée. En cas de stockage indisponible, le mécanisme conserve un état en mémoire pour la session active.
 
 **État du développement :** l’Atelier est développé isolément sur `feature/atelier-mvp` et vérifié sur une Preview Vercel. Il n’est pas activé en production tant que la branche n’a pas été explicitement validée et fusionnée dans `main`.
+
+## Atelier Atlas — sauvegarde cloud et comptes
+
+La branche `feature/atelier-auth` ajoute l'authentification et la synchronisation du portefeuille Spot via Supabase. Après exécution de `supabase/migrations/20261128232000_portfolio_cloud.sql`, le portefeuille est chargé depuis le compte et les écritures passent par des fonctions RPC avec contrôle de version. Le stockage local est isolé par utilisateur et conservé comme copie de secours. Un conflit de modification depuis un autre appareil bloque l'écrasement silencieux et demande de recharger la version en ligne. Le site de production n'est pas modifié tant que cette branche n'est pas validée et fusionnée.
 
 ## Architecture
 

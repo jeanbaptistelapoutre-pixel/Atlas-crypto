@@ -1,7 +1,31 @@
 (() => {
   'use strict';
-  const KEY='atlas-atelier-portfolio-v1';
+  const LEGACY_KEY='atlas-atelier-portfolio-v1';
+  let currentKey=LEGACY_KEY;
   let lastLoadIssue=null;
+
+  function setUser(userId) {
+    if(typeof userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+      throw new Error('Identifiant de compte invalide. Reconnectez-vous pour accéder à votre portefeuille.');
+    }
+    const scopedKey=LEGACY_KEY+':'+userId.toLowerCase();
+    try {
+      const scopedValue=localStorage.getItem(scopedKey);
+      const legacyValue=localStorage.getItem(LEGACY_KEY);
+      if(scopedValue===null&&legacyValue!==null) {
+        localStorage.setItem(scopedKey,legacyValue);
+        localStorage.removeItem(LEGACY_KEY);
+      }
+      currentKey=scopedKey;
+      lastLoadIssue=null;
+      return currentKey;
+    } catch(error) {
+      currentKey=scopedKey;
+      lastLoadIssue='Le stockage local est inaccessible. Le portefeuille restera disponible depuis votre compte en ligne, mais la copie de secours du navigateur ne peut pas être préparée.';
+      throw new Error(lastLoadIssue);
+    }
+  }
+
   function isValidPortfolio(portfolio) {
     const assets=window.AtlasMarketData?.assets;
     if(!Array.isArray(assets)||!assets.length)return false;
@@ -10,7 +34,7 @@
   function load() {
     lastLoadIssue=null;
     try {
-      const raw=localStorage.getItem(KEY);
+      const raw=localStorage.getItem(currentKey);
       if(raw===null)return null;
       const data=JSON.parse(raw);
       if(!isValidPortfolio(data)) {
@@ -28,14 +52,14 @@
   function save(portfolio) {
     if(!isValidPortfolio(portfolio))throw new Error('Les données du portefeuille ne sont pas valides.');
     try {
-      localStorage.setItem(KEY,JSON.stringify(portfolio));
+      localStorage.setItem(currentKey,JSON.stringify(portfolio));
       lastLoadIssue=null;
     } catch(error) {
-      throw new Error('Le navigateur ne peut pas enregistrer le portefeuille. Vérifiez l’espace disponible ou exportez vos données.');
+      throw new Error('Le navigateur ne peut pas enregistrer la copie de secours du portefeuille. La version en ligne reste la référence.');
     }
   }
   function clear() {
-    localStorage.removeItem(KEY);
+    localStorage.removeItem(currentKey);
     lastLoadIssue=null;
   }
   function parseBackup(text) {
@@ -46,5 +70,9 @@
     if(!isValidPortfolio(parsed))throw new Error('Ce fichier ne contient pas une sauvegarde de portefeuille Atlas valide.');
     return parsed;
   }
-  window.AtlasPortfolioStore={load,save,clear,parseBackup,getLoadIssue,storageKey:KEY};
+  window.AtlasPortfolioStore={
+    load,save,clear,parseBackup,getLoadIssue,setUser,
+    getStorageKey:()=>currentKey,
+    storageKey:LEGACY_KEY
+  };
 })();

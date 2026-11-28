@@ -73,21 +73,39 @@
     return appScriptPromise;
   }
 
+  let openingUserId=null;
+  let openingPromise=null;
+  let openedUserId=null;
+
   async function showApp(session) {
-    if (!session || !session.user) {
-      showGate();
-      return;
-    }
-    gate.hidden = true;
-    appShell.hidden = false;
-    userEmail.textContent = session.user.email || 'Compte connecté';
-    try {
-      await loadPortfolioApp();
-    } catch (error) {
-      appShell.hidden = true;
-      gate.hidden = false;
-      setMessage(error.message, 'error');
-    }
+    if(!session||!session.user){showGate();return;}
+    const authenticatedUserId=session.user.id;
+    if(openedUserId===authenticatedUserId&&appScriptPromise)return;
+    if(openingPromise&&openingUserId===authenticatedUserId)return openingPromise;
+    openingUserId=authenticatedUserId;
+    openingPromise=(async()=>{
+      gate.hidden=false;
+      appShell.hidden=true;
+      setMessage('Préparation de votre espace et récupération de votre portefeuille…','info');
+      try {
+        const localStore=window.AtlasPortfolioStore;
+        const cloudStore=window.AtlasCloudPortfolioStore;
+        if(!localStore||!cloudStore)throw new Error('Le service de sauvegarde Atelier ne peut pas être chargé. Rechargez la page.');
+        localStore.setUser(authenticatedUserId);
+        const sync=await cloudStore.initialize(client,authenticatedUserId);
+        window.AtlasInitialPortfolio=sync.portfolio;
+        userEmail.textContent=session.user.email||'Compte connecté';
+        await loadPortfolioApp();
+        gate.hidden=true;
+        appShell.hidden=false;
+        openedUserId=authenticatedUserId;
+      } catch(error) {
+        gate.hidden=false;
+        appShell.hidden=true;
+        setMessage(error.message||'Impossible de préparer votre espace Atelier.','error');
+      } finally { openingPromise=null;openingUserId=null; }
+    })();
+    return openingPromise;
   }
 
   function authErrorMessage(error) {

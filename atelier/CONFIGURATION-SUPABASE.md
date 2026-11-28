@@ -20,6 +20,10 @@ La clé Publishable est destinée à être exposée dans une application web. El
 
 La valeur `emailRedirectTo` est construite à partir de l'URL actuelle de l'application. Supabase doit autoriser cette URL dans sa liste de redirections.
 
+## Synchronisation du portefeuille — migration complémentaire
+
+Exécuter ensuite le contenu de `supabase/migrations/20261128232000_portfolio_cloud.sql` dans **SQL Editor → New query**. Cette seconde migration crée la table privée `user_portfolios` et les fonctions `get_my_portfolio`, `save_my_portfolio` et `delete_my_portfolio`. Les opérations sont limitées à l'utilisateur connecté et les écritures utilisent un numéro de version pour détecter les modifications concurrentes. La table n'accorde pas d'accès direct aux rôles navigateur : les lectures et écritures passent par les fonctions vérifiant `auth.uid()`.
+
 ## Migration SQL
 
 Ouvrir **SQL Editor → New query**, copier le contenu de :
@@ -39,3 +43,17 @@ Cette intégration ajoute la création de compte, la connexion, la confirmation 
 - Ne jamais ajouter une clé `sb_secret_...` ou `service_role` au dépôt, au navigateur ou à une variable `VITE_`.
 - Ne jamais désactiver RLS sur les futures tables utilisateur.
 - La clé Publishable est publique, mais les données doivent rester protégées par les politiques RLS.
+
+
+## Sauvegarde du portefeuille dans le compte
+
+- À la première connexion après cette migration, si le compte n'a pas encore de portefeuille cloud, le portefeuille local existant est transféré automatiquement vers le compte connecté.
+- Si une sauvegarde cloud existe déjà, elle devient la référence et remplace la copie locale de secours de cet utilisateur.
+- Les copies locales sont isolées par identifiant d'utilisateur pour éviter de réutiliser le portefeuille d'un autre compte sur le même navigateur.
+- Chaque enregistrement cloud augmente un numéro de version. Si deux appareils modifient le même portefeuille, la seconde écriture est refusée au lieu d'écraser silencieusement la première ; il faut recharger pour récupérer la version distante.
+- Exporter régulièrement une sauvegarde JSON reste recommandé.
+
+
+## Migration cloud du portefeuille
+
+Après validation de l'inscription et de la connexion, exécuter aussi `supabase/migrations/20261128232000_portfolio_cloud.sql` dans le SQL Editor. La sauvegarde JSON faite avant migration doit être conservée jusqu'à validation du chargement et de la sauvegarde depuis un second navigateur.

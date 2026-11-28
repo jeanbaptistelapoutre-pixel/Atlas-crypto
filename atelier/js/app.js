@@ -4,7 +4,7 @@
   const engine = window.AtlasPortfolioEngine;
   const store = window.AtlasPortfolioStore;
   const fmt = window.AtlasFormat;
-  let portfolio = store.load();
+  let portfolio = Object.prototype.hasOwnProperty.call(window,'AtlasInitialPortfolio') ? window.AtlasInitialPortfolio : store.load();
   let markets = [];
   let marketBySymbol = {};
   let marketsUpdatedAt = null;
@@ -58,8 +58,12 @@
     const age=Date.now()-receivedAt;
     return markets.length>0&&Number.isFinite(receivedAt)&&age>=0&&age<120000;
   }
-  function save(nextPortfolio=portfolio) {
-    store.save(nextPortfolio);
+  let portfolioSaveBusy=false;
+  async function save(nextPortfolio=portfolio) {
+    if(portfolioSaveBusy)throw new Error('Une sauvegarde est déjà en cours. Patientez quelques secondes.');
+    portfolioSaveBusy=true;
+    try { return await window.AtlasCloudPortfolioStore.save(nextPortfolio); }
+    finally { portfolioSaveBusy=false; }
   }
   function download(filename, content, type) {
     const blob = new Blob([content], {type});
@@ -215,7 +219,9 @@
     renderHistory();
     const updated = marketsUpdatedAt ? fmt.formatDate(marketsUpdatedAt) : 'Aucune donnée reçue';
     $('#last-updated').textContent = marketsUpdatedAt ? 'Dernière réception : '+updated+(canTrade()?'':' · données possiblement périmées') : 'Cours en attente…';
-    $('#portfolio-storage-note').textContent = '◈ Portefeuille enregistré localement dans ce navigateur · Capital initial : '+fmt.formatUsdc(portfolio.initialCapitalMicro);
+    const cloudState=window.AtlasCloudPortfolioStore.getState();
+    const syncLabel=cloudState.localCopyWarning?'Synchronisé en ligne · copie locale indisponible':'Synchronisé avec votre compte Atelier';
+    $('#portfolio-storage-note').textContent='◈ '+syncLabel+' · Capital initial : '+fmt.formatUsdc(portfolio.initialCapitalMicro);
   }
 
   function visibleHistoryPoints() {
@@ -635,7 +641,7 @@
   });
 
   // Initial setup / onboarding
-  $('#setup-form').addEventListener('submit',event=>{
+  $('#setup-form').addEventListener('submit',async event=>{
     event.preventDefault();
     if(store.getLoadIssue()) {
       $('#setup-error').textContent='Les anciennes données doivent d’abord être récupérées ou supprimées explicitement.';
@@ -644,11 +650,11 @@
     $('#setup-error').textContent='';
     try {
       const created=engine.createPortfolio($('#initial-capital').value);
-      save(created);
+      await save(created);
       portfolio=created;
       renderMode();
       refreshPerformanceHistory();
-      setMarketState(markets.length?'success':'loading',markets.length?'Portefeuille créé. Les cours de référence sont disponibles.':'Portefeuille créé. En attente des cours de référence.');
+      setMarketState(markets.length?'success':'loading',markets.length?'Portefeuille créé et sauvegardé dans votre compte. Les cours de référence sont disponibles.':'Portefeuille créé et sauvegardé dans votre compte. En attente des cours de référence.');
     } catch(error) {
       alert(error.message);
     }
@@ -690,17 +696,17 @@
     $('#trade-amount').focus();
   }));
   $('#trade-amount').addEventListener('input',renderTradePreview);
-  $('#trade-form').addEventListener('submit',event=>{
+  $('#trade-form').addEventListener('submit',async event=>{
     event.preventDefault();
     if(!currentPreview||!canTrade())return;
     try {
       const result=engine.applyTrade(portfolio,currentPreview,{source:'Binance Spot'});
-      save(result.portfolio);
+      await save(result.portfolio);
       portfolio=result.portfolio;
       tradeDialog.close();
       renderDashboard();
       refreshPerformanceHistory();
-      setMarketState('success',(tradeSide==='buy'?'Achat':'Vente')+' simulé(e) enregistré(e) dans votre historique local.');
+      setMarketState('success',(tradeSide==='buy'?'Achat':'Vente')+' simulé(e) enregistré(e) et synchronisé(e) avec votre compte.');
     } catch(error) {
       $('#trade-error').textContent=error.message;
     }
@@ -713,11 +719,11 @@
     settingsDialog.showModal();
   });
   $('#settings-close').addEventListener('click',()=>settingsDialog.close());
-  $('#settings-form').addEventListener('submit',event=>{
+  $('#settings-form').addEventListener('submit',async event=>{
     event.preventDefault();
     try {
       const updated=engine.setFeeBps(portfolio,$('#fee-rate').value);
-      save(updated);
+      await save(updated);
       portfolio=updated;
       settingsDialog.close();renderDashboard();
       setMarketState('success','Paramètres enregistrés. La nouvelle commission s’appliquera aux prochaines opérations.');
@@ -735,13 +741,12 @@
   $('#setup-import-json').addEventListener('click',()=>$('#import-file').click());
   $('#discard-corrupt-storage').addEventListener('click',()=>openConfirm(
     'Supprimer les données illisibles ?',
-    'Les données actuellement enregistrées dans ce navigateur seront supprimées. Cette action ne peut pas les réparer. Vérifiez d’abord que vous ne disposez pas d’une sauvegarde à importer.',
-    ()=>{
+    'Les données locales illisibles seront supprimées. Cette action ne peut pas les réparer. Vérifiez d’abord que vous disposez d’une sauvegarde.',
+    async()=>{
       try {
-        store.clear();
-        portfolio=null;
-        renderMode();
-        setMarketState(markets.length?'success':'loading','Les anciennes données locales ont été supprimées. Vous pouvez créer un nouveau portefeuille.');
+        await window.AtlasCloudPortfolioStore.remove();
+        store.clear();portfolio=null;renderMode();
+        setMarketState(markets.length?'success':'loading','Les données illisibles ont été supprimées. Vous pouvez créer un nouveau portefeuille.');
       } catch(error) { alert(error.message); }
     }
   ));
@@ -751,16 +756,22 @@
     try {
       if(Number.isFinite(file.size)&&file.size>5_000_000)throw new Error('Le fichier de sauvegarde est trop volumineux ou invalide.');
       const imported=store.parseBackup(await file.text());
-      openConfirm('Remplacer le portefeuille actuel ?', 'La sauvegarde importée remplacera le portefeuille et son historique actuels dans ce navigateur.',()=>{
-        try {save(imported);portfolio=imported;renderMode();refreshPerformanceHistory();setMarketState('success','Sauvegarde importée et enregistrée dans ce navigateur.');}
-        catch(error){alert(error.message);}
+      openConfirm('Remplacer le portefeuille actuel ?', 'La sauvegarde importée remplacera le portefeuille et son historique actuels sur votre compte Atelier.',async()=>{
+        try {
+          await save(imported);portfolio=imported;renderMode();refreshPerformanceHistory();
+          setMarketState('success','Sauvegarde importée et synchronisée avec votre compte Atelier.');
+        } catch(error) { alert(error.message); }
       });
     } catch(error) {alert(error.message);}
     finally {event.target.value='';}
   });
-  $('#reset-portfolio').addEventListener('click',()=>openConfirm('Réinitialiser le portefeuille ?', 'Cette action supprimera le capital, les positions et tout l’historique enregistrés dans ce navigateur. Pensez à exporter une sauvegarde avant de continuer.',()=>{
-    try {store.clear();portfolio=null;historyInfo=null;historyPoints=[];historyBenchmarks={BTC:[],ETH:[]};historyError=null;renderMode();$('#initial-capital').value='10000';setMarketState(markets.length?'success':'loading','Portefeuille réinitialisé. Vous pouvez en créer un nouveau.');}
-    catch(error){alert(error.message);}
+  $('#reset-portfolio').addEventListener('click',()=>openConfirm('Réinitialiser le portefeuille ?', 'Cette action supprimera le portefeuille, ses positions et tout son historique dans votre compte Atelier. Pensez à exporter une sauvegarde avant de continuer.',async()=>{
+    try {
+      await window.AtlasCloudPortfolioStore.remove();
+      portfolio=null;historyInfo=null;historyPoints=[];historyBenchmarks={BTC:[],ETH:[]};historyError=null;
+      renderMode();$('#initial-capital').value='10000';
+      setMarketState(markets.length?'success':'loading','Portefeuille réinitialisé dans votre compte. Vous pouvez en créer un nouveau.');
+    } catch(error) { alert(error.message); }
   }));
   $('#refresh-prices').addEventListener('click',()=>refreshMarkets(true));
   $('#refresh-history').addEventListener('click',()=>refreshPerformanceHistory(true));

@@ -103,3 +103,30 @@ test('clear removes only the portfolio key and resets the storage warning',()=>{
   assert.equal(loaded.values.get('unrelated-key'),'keep');
   assert.equal(loaded.store.getLoadIssue(),null);
 });
+
+
+test('scopes local portfolio storage to the authenticated account and migrates the legacy key once',()=>{
+  const loaded=loadStore();
+  const accountA='11111111-1111-4111-8111-111111111111';
+  const accountB='22222222-2222-4222-8222-222222222222';
+  const portfolio=loaded.engine.createPortfolio('2500');
+  loaded.store.save(portfolio);
+  loaded.store.setUser(accountA);
+  assert.equal(loaded.store.getStorageKey(),'atlas-atelier-portfolio-v1:'+accountA);
+  assert.equal(JSON.stringify(loaded.store.load()),JSON.stringify(portfolio));
+  assert.equal(loaded.values.has('atlas-atelier-portfolio-v1'),false);
+  loaded.store.setUser(accountB);
+  assert.equal(loaded.store.load(),null);
+  assert.equal(loaded.store.getLoadIssue(),null);
+});
+
+test('does not import one account local portfolio into a different account',()=>{
+  const loaded=loadStore();
+  const accountA='11111111-1111-4111-8111-111111111111';
+  const accountB='22222222-2222-4222-8222-222222222222';
+  const portfolio=loaded.engine.createPortfolio('2500');
+  loaded.store.setUser(accountA);loaded.store.save(portfolio);
+  loaded.store.setUser(accountB);
+  assert.equal(loaded.store.load(),null);
+  assert.equal(loaded.store.getStorageKey(),'atlas-atelier-portfolio-v1:'+accountB);
+});
