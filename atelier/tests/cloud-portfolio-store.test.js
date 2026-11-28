@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 
-function loadCloud({localPortfolio=null,remote=null,failSave=null}={}) {
+function loadCloud({localPortfolio=null,remote=null,failSave=null,failDelete=null}={}) {
   let local=localPortfolio,remoteRecord=remote,version=remote?.version||0;
   const calls=[];
   const store={
@@ -24,6 +24,7 @@ function loadCloud({localPortfolio=null,remote=null,failSave=null}={}) {
       return {data:{version,updated_at:remoteRecord.updated_at},error:null};
     }
     if(name==='delete_my_portfolio'){
+      if(failDelete)return {data:null,error:failDelete};
       if(args.p_expected_version!==version)return {data:null,error:{code:'40001',message:'portfolio_version_conflict'}};
       remoteRecord=null;version=0;return {data:{deleted:true},error:null};
     }
@@ -69,4 +70,49 @@ test('does not change the local recovery copy when a cloud write fails',async()=
   const loaded=loadCloud({localPortfolio:sample,failSave:{code:'XX000',message:'database unavailable'}});
   await assert.rejects(()=>loaded.api.initialize(loaded.client,account),/synchronisation avec votre compte Atelier a échoué/);
   assert.equal(loaded.getLocal().cashMicro,'10000000000');
+});
+
+test('deletes the cloud portfolio and local recovery copy after version validation',async()=>{
+  const remote={payload:sample,version:3,updated_at:'2026-11-28T12:00:00Z'};
+  const loaded=loadCloud({localPortfolio:sample,remote});
+  await loaded.api.initialize(loaded.client,account);
+  const result=await loaded.api.remove();
+  assert.deepEqual(result,{deleted:true});
+  assert.equal(loaded.getRemote(),null);
+  assert.equal(loaded.getLocal(),null);
+  assert.equal(loaded.api.getState().version,0);
+});
+test('preserves the local portfolio when cloud deletion fails or conflicts',async()=>{
+  const remote={payload:sample,version:3,updated_at:'2026-11-28T12:00:00Z'};
+  const loaded=loadCloud({localPortfolio:sample,remote,failDelete:{code:'40001',message:'portfolio_version_conflict'}});
+  await loaded.api.initialize(loaded.client,account);
+  await assert.rejects(()=>loaded.api.remove(),/modifié depuis un autre appareil/);
+  assert.equal(loaded.getLocal().cashMicro,'10000000000');
+  assert.equal(loaded.getRemote().version,3);
+  assert.equal(loaded.api.getState().version,3);
+});
+test('serializes consecutive saves and advances the cloud version for each write',async()=>{
+  const loaded=loadCloud();
+  await loaded.api.initialize(loaded.client,account);
+  const second={...sample,cashMicro:'9000000000'};
+  const [firstResult,secondResult]=await Promise.all([
+    loaded.api.save(sample),
+    loaded.api.save(second)
+  ]);
+  assert.equal(firstResult.version,1);
+  assert.equal(secondResult.version,2);
+  assert.equal(loaded.getRemote().version,2);
+  assert.equal(loaded.getRemote().payload.cashMicro,'9000000000');
+  assert.equal(loaded.getLocal().cashMicro,'9000000000');
+});
+test('uses the authenticated RPC context instead of sending a client-supplied owner id',async()=>{
+  const loaded=loadCloud();
+  await loaded.api.initialize(loaded.client,account);
+  await loaded.api.save(sample);
+  for(const call of loaded.calls) {
+    assert.equal(Object.hasOwn(call.args,'user_id'),false);
+    assert.equal(Object.hasOwn(call.args,'p_user_id'),false);
+    assert.equal(Object.hasOwn(call.args,'owner_id'),false);
+  }
+  assert.equal(loaded.calls.find(call=>call.name==='get_my_portfolio').args.p_portfolio_key,'spot-main');
 });

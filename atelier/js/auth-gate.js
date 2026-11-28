@@ -80,6 +80,13 @@
   async function showApp(session) {
     if(!session||!session.user){showGate();return;}
     const authenticatedUserId=session.user.id;
+    // app.js keeps the active portfolio in memory; never reuse that runtime for another account.
+    // Reloading also cancels an in-flight initialization before another user can enter the app.
+    if((openedUserId&&openedUserId!==authenticatedUserId)
+      ||(openingUserId&&openingUserId!==authenticatedUserId)) {
+      window.location.reload();
+      return;
+    }
     if(openedUserId===authenticatedUserId&&appScriptPromise)return;
     if(openingPromise&&openingUserId===authenticatedUserId)return openingPromise;
     openingUserId=authenticatedUserId;
@@ -285,7 +292,8 @@
     if (session) {
       void showApp(session);
     } else if (event === 'SIGNED_OUT') {
-      showGate();
+      // Clear the in-memory app runtime and account-scoped stores before another login.
+      window.location.reload();
     }
   });
 
