@@ -2,7 +2,7 @@
 
 Dernière vérification : 28 novembre 2026.
 
-État de la configuration Production : projet créé, migrations appliquées et variables Vercel Production configurées. La recette Auth Production reste à effectuer. Sur DEV, la recette multi-comptes (lecture et écriture) est désormais validée.
+État de la configuration Production : projet créé, migrations appliquées et variables Vercel Production configurées. La recette Auth Production reste à effectuer. Sur DEV, la recette multi-comptes (lecture, écriture, déconnexion, reconnexion et persistance après actualisation) est désormais validée.
 
 La configuration Supabase est résolue côté serveur par `/api/atelier-config`. Le navigateur ne contient plus d'URL ni de clé de projet en dur dans `atelier/js/supabase-config.js`.
 
@@ -114,25 +114,23 @@ La fonction technique `public.rls_auto_enable()` était présente uniquement sur
 - Test d'écriture multi-comptes : une opération Spot créée avec le compte B n'apparaît pas dans le portefeuille du compte A.
 - Test SQL RPC complémentaire sur DEV (contexte `auth.uid()` simulé avec les deux identifiants de test) : appel non authentifié refusé, lecture croisée refusée, suppression croisée refusée, création concurrente rejetée par le contrôle de version, mise à jour et suppression autorisées pour le propriétaire uniquement.
 - Le portefeuille technique temporaire `atlas-security-check` a été supprimé à la fin du test ; vérification finale : 2 portefeuilles `spot-main`, 0 portefeuille de test résiduel.
+- Persistance multi-comptes vérifiée manuellement : pour A et B, déconnexion puis reconnexion restaurent le bon portefeuille ; une actualisation de la page conserve les données du compte actif.
 - Sauvegarde JSON de secours exportée et conservée par le propriétaire du projet.
 
 Ces validations concernent uniquement le projet de développement.
 
 ## 6. Étapes restantes avant fusion
 
-**La PR #7 doit rester en brouillon jusqu'à la validation de la configuration Auth et de la recette fonctionnelle complète.**
+**La PR #7 doit rester en brouillon jusqu'à la recette Production et à la revue finale.**
 
-1. Dans Supabase Auth, activer le provider Email et conserver la confirmation d'adresse.
-2. Configurer le Site URL `https://atlas-crypto-three.vercel.app` et les Redirect URLs, notamment `https://atlas-crypto-three.vercel.app/atelier/`.
-3. Vérifier les modèles d'e-mail de confirmation et de récupération, ainsi que les limites d'envoi adaptées aux tests.
-4. Créer un compte de test Production et valider inscription, confirmation, connexion, récupération, lecture, sauvegarde, conflit et suppression.
-5. Effectuer manuellement sur la Preview un dernier contrôle de déconnexion/reconnexion, de récupération après reconnexion et de conservation des deux portefeuilles ; les RPC de version, lecture croisée, suppression croisée et suppression propriétaire sont déjà contrôlées au niveau SQL sur DEV.
-6. Vérifier une dernière fois que la Preview utilise toujours `atelier-atlas-dev` et que la cible Production utilise exclusivement `atelier-atlas-prod`.
-7. Terminer la recette Auth Production : inscription, confirmation, connexion, récupération, lecture, sauvegarde, conflit et suppression sur le domaine public.
-8. Contrôler l'encyclopédie publique et le laboratoire Bitcoin sur Preview, puis exécuter la CI finale.
-9. Mettre à jour la PR #7 et demander une revue finale ; ne la passer en Ready qu'après ces validations. La fusion nécessite toujours l'accord explicite du propriétaire du projet.
+1. Contrôler une dernière fois la séparation des environnements Vercel : Preview sur `atelier-atlas-dev`, Production sur `atelier-atlas-prod`.
+2. Effectuer une revue finale du SQL des trois RPC `SECURITY DEFINER` et conserver les avertissements Security Advisors documentés ; ne pas ouvrir d'accès SQL direct à `user_portfolios`.
+3. Terminer les contrôles visuels et fonctionnels de l'encyclopédie publique et du laboratoire Bitcoin sur Preview.
+4. Après autorisation explicite de fusion et déploiement, effectuer la recette Auth Production : inscription et confirmation avec une adresse autorisée par le SMTP intégré, connexion, récupération, lecture, sauvegarde, conflit de version et suppression.
+5. Avant l'ouverture publique, configurer un SMTP personnalisé avec un domaine d'envoi vérifié ; le SMTP intégré Supabase est réservé aux essais et n'est pas adapté à l'envoi libre vers le public.
+6. Exécuter la CI finale, demander une revue et ne passer la PR en Ready qu'après résolution des points précédents.
 
-La création du projet, l'application des migrations et la configuration des variables Vercel Production sont déjà terminées.
+La recette DEV multi-comptes (séparation des lectures et écritures, contrôle d'accès RPC, conflits de version, suppression propriétaire, déconnexion/reconnexion et persistance après actualisation) est terminée.
 
 La fusion vers `main` et toute mise en production nécessitent ensuite un accord explicite du propriétaire du projet.
 
