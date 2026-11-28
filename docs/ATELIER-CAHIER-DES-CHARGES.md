@@ -229,7 +229,7 @@ L'adaptateur `market-data.js` doit exposer une interface stable et gérer les er
 
 ## Architecture et état de réalisation — 28 novembre 2026
 
-Cette section complète le cadrage initial ci-dessus et décrit le fonctionnement effectivement livré dans la branche de développement \`feature/atelier-mvp\`.
+Cette section complète le cadrage initial ci-dessus et décrit le fonctionnement actuellement préparé dans la branche \`feature/atelier-auth\`.
 
 ### Modules du MVP
 
@@ -246,8 +246,23 @@ Un module partagé \`atelier/js/binance-rate-limit.js\` applique et conserve loc
 
 ### Limites d'architecture à connaître
 
-Le MVP demeure sans backend : le portefeuille est propre au navigateur et n'est pas synchronisé entre appareils. Le compteur de limitation partagé est local au profil du navigateur ; il ne peut pas coordonner plusieurs appareils ou plusieurs utilisateurs qui partagent une adresse IP publique. Comme Binance applique ses limites au niveau IP, une ouverture au grand public ou un trafic plus important devra passer par un proxy/cache serveur avec une limitation centralisée, des contrôles de quota et une observabilité. Cette évolution est une étape d'architecture avant une montée en charge, pas une promesse de la version statique actuelle.
+L'interface Atelier reste servie comme une application statique séparée sous \`atelier/\`, mais l'authentification et les portefeuilles personnels utilisent désormais Supabase. La table \`user_portfolios\` est protégée par RLS ; les lectures et écritures passent exclusivement par des fonctions RPC qui identifient le propriétaire via \`auth.uid()\`. La copie locale est isolée par utilisateur et le numéro de version cloud empêche un écrasement concurrent silencieux. En revanche, les cours et l'historique Binance sont encore demandés depuis le navigateur : le compteur de limitation partagé reste local au profil, il ne coordonne pas les appareils qui partagent une IP. Une montée en charge publique nécessitera donc un proxy/cache serveur, une limitation centralisée et de l'observabilité.
 
 ### Qualité et intégration continue
 
 Le workflow \`.github/workflows/atelier-quality.yml\` contrôle la syntaxe de tous les fichiers JavaScript de l'Atelier, exécute \`node --test atelier/tests/*.test.js\` avec Node.js 22 et vérifie les espaces du diff sur les commits de la branche Atelier et les pull requests vers \`main\`.
+
+
+### Authentification, synchronisation cloud et état de livraison — 28 novembre 2026
+
+- **Authentification** : Supabase Auth avec inscription par e-mail, confirmation, connexion, récupération du mot de passe et déconnexion.
+- **Profil** : une ligne `profiles` créée par trigger après inscription ; les politiques RLS limitent l'utilisateur à son propre profil.
+- **Portefeuille** : une entrée `spot-main` par utilisateur dans `user_portfolios`, avec un document JSONB versionné.
+- **Accès** : pas de lecture/écriture SQL directe depuis le navigateur ; appels RPC réservés à `authenticated`, et propriétaire dérivé de `auth.uid()`.
+- **Synchronisation** : le cloud est la source de vérité lorsqu'un portefeuille existe ; sinon, l'ancien portefeuille local est transféré au premier compte authentifié sur ce navigateur. La copie locale de secours est isolée par UUID de compte.
+- **Concurrence** : une écriture basée sur une ancienne version retourne un conflit et n'écrase pas la version la plus récente.
+- **Limites actuelles** : un portefeuille Spot par utilisateur ; pas encore de portefeuilles multiples, de journal, de replay, de défis, de carnet d'ordres simulé, de spread/slippage ni de proxy de marché centralisé.
+
+La version de développement est portée par `feature/atelier-auth`. La Pull Request #7 vers `main` est en brouillon. Au 28 novembre 2026, le contrôle CI sur le commit courant compte 77 tests réussis et 0 échec. La Preview Vercel est prête et les tests manuels de synchronisation (dont accès depuis un second navigateur avec le même compte) ont été confirmés par le propriétaire du projet.
+
+**Blocage avant fusion :** `atelier/js/supabase-config.js` pointe encore vers le projet Supabase de développement. Il faut séparer les configurations Preview et Production, créer/configurer le projet Supabase de production et valider les redirections/authentification avant de fusionner. La branche `main` et le site public restent inchangés.

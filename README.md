@@ -12,7 +12,7 @@ Atlas Crypto est une ressource francophone gratuite consacrée à la monnaie, Bi
 
 ## Atelier Atlas — espace membre en construction
 
-La branche `feature/atelier-auth` ajoute une première couche d'authentification Supabase : inscription, connexion, confirmation e-mail, récupération de mot de passe et déconnexion. Une migration SQL minimale crée les profils avec des politiques RLS individuelles. Le portefeuille actuel reste local au navigateur dans cette première étape ; sa migration vers PostgreSQL n'est pas encore activée. Voir `atelier/CONFIGURATION-SUPABASE.md`.
+L'environnement de développement `feature/atelier-auth` ajoute un espace membre avec authentification Supabase, confirmation e-mail, récupération de mot de passe, profils et portefeuille Spot synchronisé dans PostgreSQL. La synchronisation est validée en Preview ; la livraison reste en brouillon et n'est pas encore publiée sur le site public. Voir `atelier/CONFIGURATION-SUPABASE.md`.
 
 ## Atelier Atlas — portefeuille virtuel Spot
 
@@ -22,16 +22,16 @@ L’Atelier est un espace séparé sous `atelier/`, accessible depuis la navigat
 - achats et ventes simulés avec frais pédagogiques, aperçu et contrôles comptables ;
 - journal des transactions avec filtres par actif et type, affichage progressif, positions détaillées et prix moyen pondéré ;
 - P&L réalisé et latent, calculés en unités entières ;
-- stockage local au navigateur, avec export/import JSON et export CSV ;
+- sauvegarde cloud Supabase associée au compte, copie locale de secours isolée par utilisateur, export/import JSON et export CSV ;
 - cours indicatifs et historique journalier provenant des endpoints publics Binance Spot ;
 - mécanisme commun de limitation des requêtes, avec persistance locale des délais 418/429 et reprise progressive ;
 - courbe de valorisation reconstruite à partir des transactions, avec benchmarks BTC/ETH sur les clôtures UTC communes.
 
 Les données de marché ne sont pas un prix d’exécution garanti. Le MVP n’émule ni la profondeur complète du carnet, ni le spread réel, ni le slippage. Les benchmarks représentent des simulations achat-conservation, pas une promesse ni une recommandation de performance.
 
-Le portefeuille est désormais prévu pour une sauvegarde cloud Supabase associée au compte connecté ; une copie locale par utilisateur sert de secours. La synchronisation utilise des contrôles de version pour détecter les modifications concurrentes. Les limites Binance étant appliquées à l’adresse IP, ce verrouillage local protège les onglets et sessions du même profil, mais ne centralise pas les requêtes de plusieurs utilisateurs ou appareils partageant une IP. Une mise à l’échelle publique nécessitera un proxy/cache serveur et une limitation centralisée. En cas de stockage indisponible, le mécanisme conserve un état en mémoire pour la session active.
+Le portefeuille est sauvegardé dans Supabase pour le compte connecté ; une copie locale de secours est isolée par identifiant utilisateur. Les écritures utilisent un contrôle de version optimiste pour détecter les modifications concurrentes. Les limites Binance sont appliquées au niveau IP : le verrouillage local protège les onglets et sessions d'un même profil, mais ne centralise pas les requêtes de plusieurs appareils ou utilisateurs partageant une IP. Une montée en charge publique nécessitera un proxy/cache serveur et une limitation centralisée. En cas de stockage local indisponible, le portefeuille reste référencé dans le cloud.
 
-**État du développement :** l’Atelier est développé isolément sur `feature/atelier-mvp` et vérifié sur une Preview Vercel. Il n’est pas activé en production tant que la branche n’a pas été explicitement validée et fusionnée dans `main`.
+**État du développement au 28 novembre 2026 :** la livraison est portée par `feature/atelier-auth` et la Pull Request [#7](https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto/pull/7), volontairement laissée en brouillon. La Preview Vercel est prête. La production reste sur `main` et ne doit pas être mise à jour avant la séparation des configurations Supabase dev/prod et la validation finale.
 
 ## Atelier Atlas — sauvegarde cloud et comptes
 
@@ -46,11 +46,13 @@ La branche `feature/atelier-auth` ajoute l'authentification et la synchronisatio
 - `laboratoire-bitcoin.html` : laboratoire interactif Bitcoin.
 - `atelier/index.html`, `atelier/atelier.css`, `atelier/js/` : interface et logique séparées de l’Atelier.
 - `atelier/js/portfolio-engine.js` : calculs financiers déterministes.
-- `atelier/js/portfolio-store.js` : validation, sauvegarde et restauration locales.
+- `atelier/js/portfolio-store.js` : validation et copie locale de secours par utilisateur.
+- `atelier/js/cloud-portfolio-store.js` : synchronisation du portefeuille Spot avec les RPC Supabase et contrôle de version.
+- `atelier/js/auth-gate.js` et `atelier/js/supabase-config.js` : session membre et configuration publique Supabase.
 - `atelier/js/market-data.js` : adaptateur de cours instantanés, avec repli individuel séquentiel uniquement sur une erreur groupée HTTP 400.
 - `atelier/js/binance-rate-limit.js` : temporisation partagée et persistante après HTTP 418/429.
 - `atelier/js/history-data.js` : récupération et cache des clôtures historiques.
-- `atelier/tests/` : tests automatisés du formatage, des cours, de l’historique, du rate limiting et du moteur de portefeuille.
+- `atelier/tests/` : tests automatisés du formatage, des cours, de l’historique, du rate limiting, du moteur, des sessions et de la synchronisation cloud.
 - `.github/workflows/atelier-quality.yml` : contrôle continu de la syntaxe, des tests et des différences sur les changements Atelier.
 
 ## Tests locaux
@@ -65,4 +67,4 @@ Le laboratoire Bitcoin peut nécessiter HTTPS ou localhost pour certaines foncti
 
 ## Publication
 
-Le dépôt GitHub est relié à Vercel. La branche `main` alimente la production ; les travaux de l’Atelier restent sur `feature/atelier-mvp` et sa Preview. Ne pas fusionner ni promouvoir en production sans vérification et validation explicites.
+Le dépôt GitHub est relié à Vercel. La branche `main` alimente la production ; l'Atelier est préparé sur `feature/atelier-auth` et sa Preview. La Pull Request #7 reste en brouillon. Ne pas fusionner ni promouvoir en production avant d'avoir séparé les environnements Supabase et obtenu la validation finale.

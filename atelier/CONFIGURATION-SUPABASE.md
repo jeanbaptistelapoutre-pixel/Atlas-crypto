@@ -1,59 +1,92 @@
 # Configuration Supabase — Atelier Atlas
 
-Ce dossier configure l'authentification du projet Supabase de développement.
+Dernière vérification : 28 novembre 2026.
 
-## Paramètres déjà intégrés
+Ce document distingue l'environnement de développement actuellement utilisé par la Preview et les travaux nécessaires avant toute publication publique.
 
-- Project URL: `https://clddyqyewsimspmizlnc.supabase.co`
-- Client key: clé `sb_publishable_...` uniquement.
-- Aucun mot de passe de base de données ou secret Supabase n'est stocké dans le dépôt.
+## 1. Environnement de développement déjà configuré
 
-La clé Publishable est destinée à être exposée dans une application web. Elle ne remplace jamais les règles de sécurité RLS.
+Projet Supabase : `atelier-atlas-dev`
 
-## Configuration à effectuer dans le tableau de bord
+- Région : West EU / Paris (`eu-west-3`).
+- Project URL : `https://clddyqyewsimspmizlnc.supabase.co`.
+- Le client utilise uniquement une clé Publishable `sb_publishable_...`, prévue pour être exposée dans le navigateur.
+- Aucun mot de passe PostgreSQL, aucune clé `sb_secret_...` et aucune clé `service_role` ne doivent être stockés dans le dépôt ou le code client.
 
-1. Dans Supabase, ouvrir **Authentication → URL Configuration**.
-2. Ajouter cette Preview Vercel dans **Redirect URLs** : `https://atlas-crypto-git-feature-atelier-auth-jeanbaptistelapoutre-6483.vercel.app/atelier/`.
-3. Ajouter aussi `http://localhost:3000/atelier/` aux Redirect URLs pour les tests locaux si nécessaire.
-4. Laisser la confirmation d'adresse e-mail activée avant l'ouverture publique.
-5. Dans **Authentication → Providers → Email**, vérifier que le fournisseur Email est actif.
+La configuration actuelle se trouve dans `atelier/js/supabase-config.js`. Elle pointe explicitement vers le projet **de développement** ci-dessus.
 
-La valeur `emailRedirectTo` est construite à partir de l'URL actuelle de l'application. Supabase doit autoriser cette URL dans sa liste de redirections.
+## 2. Configuration Preview déjà effectuée
 
-## Synchronisation du portefeuille — migration complémentaire
+Dans Supabase → Authentication → URL Configuration, cette URL de redirection Preview a été autorisée :
 
-Exécuter ensuite le contenu de `supabase/migrations/20261128232000_portfolio_cloud.sql` dans **SQL Editor → New query**. Cette seconde migration crée la table privée `user_portfolios` et les fonctions `get_my_portfolio`, `save_my_portfolio` et `delete_my_portfolio`. Les opérations sont limitées à l'utilisateur connecté et les écritures utilisent un numéro de version pour détecter les modifications concurrentes. La table n'accorde pas d'accès direct aux rôles navigateur : les lectures et écritures passent par les fonctions vérifiant `auth.uid()`.
+`https://atlas-crypto-git-feature-atelier-auth-jeanbaptistelapoutre-6483.vercel.app/atelier/`
 
-## Migration SQL
+La confirmation d'adresse e-mail a été testée. Un compte a été créé, son e-mail confirmé, puis une connexion a été effectuée avec succès.
 
-Ouvrir **SQL Editor → New query**, copier le contenu de :
+L'application construit `emailRedirectTo` à partir de l'URL active. Chaque nouvel alias Preview devra donc être ajouté aux Redirect URLs si l'alias change.
 
-`supabase/migrations/20261128230000_profiles.sql`
+## 3. Migrations déjà exécutées dans le projet de développement
 
-Puis exécuter la requête. Elle crée une table de profil minimale, active RLS, n'autorise que la lecture et la modification du profil propre à l'utilisateur, et crée automatiquement un profil à l'inscription.
+Les deux migrations suivantes ont été exécutées dans Supabase → SQL Editor :
 
-Ne pas activer l'accès automatique de toutes les nouvelles tables à la Data API. Chaque future table doit recevoir des droits minimaux et des politiques RLS spécifiques.
+1. `supabase/migrations/20261128230000_profiles.sql`
+   - crée la table `profiles` ;
+   - active RLS et limite la lecture/modification au profil de l'utilisateur connecté ;
+   - crée automatiquement un profil à l'inscription.
 
-## Portée de cette première étape
+2. `supabase/migrations/20261128232000_portfolio_cloud.sql`
+   - crée la table privée `user_portfolios` ;
+   - active RLS et révoque les privilèges SQL directs des rôles navigateur ;
+   - crée les fonctions RPC `get_my_portfolio`, `save_my_portfolio` et `delete_my_portfolio` ;
+   - utilise `auth.uid()` pour identifier le propriétaire ;
+   - impose un contrôle de version optimiste et des limites de taille/structure.
 
-Cette intégration ajoute la création de compte, la connexion, la confirmation e-mail, la récupération du mot de passe et la déconnexion. Le portefeuille reste encore stocké localement dans le navigateur à ce stade : la migration de ses transactions et de ses soldes vers PostgreSQL sera une étape distincte, après validation des comptes.
+Le second script a été corrigé avant exécution ; Supabase a confirmé `Success`.
 
-## Sécurité
+## 4. Vérifications déjà réalisées sur la Preview
 
-- Ne jamais ajouter une clé `sb_secret_...` ou `service_role` au dépôt, au navigateur ou à une variable `VITE_`.
-- Ne jamais désactiver RLS sur les futures tables utilisateur.
-- La clé Publishable est publique, mais les données doivent rester protégées par les politiques RLS.
+- Création de compte, confirmation e-mail, connexion et déconnexion.
+- Création automatique du profil.
+- Migration du portefeuille local existant vers Supabase.
+- Présence de l'enregistrement dans `user_portfolios`.
+- Achat Spot simulé, actualisation de la page et conservation de la transaction.
+- Connexion depuis un second navigateur avec le même compte et récupération du même portefeuille.
+- Sauvegarde JSON de secours exportée et conservée par le propriétaire du projet.
 
+La copie cloud est la référence lorsqu'elle existe. La copie locale est isolée par identifiant utilisateur et sert de secours.
 
-## Sauvegarde du portefeuille dans le compte
+## 5. Point bloquant avant la production
 
-- À la première connexion après cette migration, si le compte n'a pas encore de portefeuille cloud, le portefeuille local existant est transféré automatiquement vers le compte connecté.
-- Si une sauvegarde cloud existe déjà, elle devient la référence et remplace la copie locale de secours de cet utilisateur.
-- Les copies locales sont isolées par identifiant d'utilisateur pour éviter de réutiliser le portefeuille d'un autre compte sur le même navigateur.
-- Chaque enregistrement cloud augmente un numéro de version. Si deux appareils modifient le même portefeuille, la seconde écriture est refusée au lieu d'écraser silencieusement la première ; il faut recharger pour récupérer la version distante.
-- Exporter régulièrement une sauvegarde JSON reste recommandé.
+**Ne pas fusionner la Pull Request #7 en l'état.**
 
+Le fichier `atelier/js/supabase-config.js` contient actuellement l'URL et la clé Publishable du projet **atelier-atlas-dev**. Si cette branche était fusionnée telle quelle, la version de production utiliserait elle aussi le projet Supabase de développement.
 
-## Migration cloud du portefeuille
+Le projet Vercel ne possède actuellement aucune variable d'environnement de configuration Supabase. Il faut donc mettre en place une séparation explicite des configurations Preview et Production avant la fusion.
 
-Après validation de l'inscription et de la connexion, exécuter aussi `supabase/migrations/20261128232000_portfolio_cloud.sql` dans le SQL Editor. La sauvegarde JSON faite avant migration doit être conservée jusqu'à validation du chargement et de la sauvegarde depuis un second navigateur.
+Approche recommandée :
+
+1. Créer un projet Supabase distinct pour la production, par exemple `atelier-atlas-prod`, dans une région européenne.
+2. Préparer une configuration Supabase propre à chaque cible de déploiement : Preview → projet dev ; Production → projet prod. Ne jamais exposer une clé secrète ; seule une clé Publishable est côté navigateur.
+3. Appliquer les deux migrations SQL au projet de production, dans l'ordre, et vérifier les droits/RLS.
+4. Configurer dans le projet Supabase de production l'URL de site `https://atlas-crypto-three.vercel.app` et les Redirect URLs nécessaires.
+5. Tester l'inscription, confirmation e-mail, connexion, récupération de mot de passe, lecture/écriture et suppression avec un compte de test de production.
+6. Confirmer le fonctionnement de la Preview de développement après séparation, puis seulement envisager la fusion.
+
+Tant que cette séparation n'est pas réalisée, la Preview demeure reliée au projet de développement et la production doit rester inchangée.
+
+## 6. Sécurité — règles à conserver
+
+- Ne jamais placer une clé `sb_secret_...` ou `service_role` dans le JavaScript client, le dépôt ou une variable publique `VITE_...`.
+- Ne jamais désactiver RLS sur une table contenant des données utilisateurs.
+- Les fonctions RPC doivent continuer à dériver le propriétaire de `auth.uid()`, jamais d'un identifiant transmis par le navigateur.
+- Les droits SQL directs des rôles `anon` et `authenticated` sur `user_portfolios` doivent rester révoqués.
+- Toute nouvelle table utilisateur doit avoir une politique d'accès minimale et une migration versionnée.
+- Garder une sauvegarde JSON tant que la synchronisation et l'accès multi-appareil n'ont pas été durablement validés.
+
+## 7. Références
+
+- `supabase/migrations/20261128230000_profiles.sql`
+- `supabase/migrations/20261128232000_portfolio_cloud.sql`
+- `atelier/CLOUD-PORTFOLIO-MIGRATION.md`
+- `atelier/js/supabase-config.js`
+- Pull Request : https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto/pull/7
