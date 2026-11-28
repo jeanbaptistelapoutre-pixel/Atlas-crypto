@@ -14,7 +14,7 @@ Le projet Vercel `atlas-crypto` utilise les variables suivantes :
 | `ATLAS_SUPABASE_PUBLISHABLE_KEY` | Clé Publishable `sb_publishable_...` du projet |
 | `ATLAS_SUPABASE_ENV` | Marqueur obligatoire : `development` ou `production` |
 
-Les valeurs de configuration sont enregistrées comme variables chiffrées dans Vercel. La clé Publishable est prévue pour être utilisée dans un navigateur ; elle n'est pas une clé secrète. Aucune clé `sb_secret_...`, `service_role` ou aucun mot de passe PostgreSQL ne doit être renseigné dans ces variables.
+L'URL et la clé Publishable sont enregistrées comme variables chiffrées dans Vercel ; le marqueur d'environnement est une variable non sensible. La clé Publishable est prévue pour être utilisée dans un navigateur : elle n'est pas une clé secrète. Aucune clé `sb_secret_...`, `service_role` ou aucun mot de passe PostgreSQL ne doit être renseigné dans ces variables.
 
 ### Preview — configurée pour la branche active
 
@@ -46,7 +46,7 @@ Ne jamais ajouter les identifiants du projet prod à la cible Preview, ni ceux d
 
 ## 2. Contrôle côté serveur
 
-Le fichier `api/atelier-config.js` expose uniquement `url` et `publishableKey) sur une requête GET :
+Le fichier `api/atelier-config.js` expose uniquement les propriétés `url` et `publishableKey` sur une requête GET :
 
 - le serveur lit les variables d'environnement Vercel ;
 - il vérifie que `ATLAS_SUPABASE_ENV` correspond à `VERCEL_ENV` : Preview exige `development`, Production exige `production` ;
@@ -59,7 +59,7 @@ Le fichier `atelier/js/supabase-config.js` attend cette réponse avant que `auth
 
 ## 3. Développement local
 
-Pour utiliser l'Atelier localement avec `vercel dev`, renseigner les trois variables dans un fichier local non commité, par exemple `.env.local`, avec les valeurs du projet `atelier-atlas-dev) :
+Pour utiliser l'Atelier localement avec `vercel dev`, renseigner les trois variables dans un fichier local non commité, par exemple `.env.local`, avec les valeurs du projet `atelier-atlas-dev` :
 
 ```dotenv
 ATLAS_SUPABASE_ENV=development
@@ -113,7 +113,7 @@ Ces validations concernent uniquement le projet de développement.
 8. Effectuer la recette de séparation de deux comptes distincts.
 9. Contrôler l'encyclopédie publique et le laboratoire Bitcoin sur Preview.
 
-La fusion vers `main) et toute mise en production nécessitent ensuite un accord explicite du propriétaire du projet.
+La fusion vers `main` et toute mise en production nécessitent ensuite un accord explicite du propriétaire du projet.
 
 ## 7. Sécurité — règles à conserver
 
