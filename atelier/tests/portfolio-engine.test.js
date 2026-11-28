@@ -382,6 +382,7 @@ test('refuses trades once the 10,000 transaction history limit is reached',()=>{
 
 
 test('keeps the portfolio creation marker distinct from a daily close when no candles exist',()=>{
+  const engine=loadEngine();
   const portfolio=engine.createPortfolio('10000');
   const points=engine.buildDailyPerformance(portfolio,{},0);
   assert.equal(points.length,1);
