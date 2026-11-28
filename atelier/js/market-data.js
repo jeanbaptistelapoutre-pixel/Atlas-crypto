@@ -32,7 +32,7 @@
   }
   function normalise(ticker,asset) {
     const price=String(ticker?.lastPrice??'');
-    if(!/^[0-9]+(?:\\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)return null;
+    if(!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)return null;
     const change=Number(ticker.priceChangePercent);
     return {
       symbol:asset.symbol,name:asset.name,pair:asset.pair,mark:asset.mark,

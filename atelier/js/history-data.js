@@ -46,7 +46,7 @@
           if(!Array.isArray(row)||row.length!==2)continue;
           const timestamp=Number(row[0]);
           const price=String(row[1]);
-          if(!Number.isSafeInteger(timestamp)||timestamp<=0||timestamp>now-1||!/^[0-9]+(?:\\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)continue;
+          if(!Number.isSafeInteger(timestamp)||timestamp<=0||timestamp>now-1||!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)continue;
           byTime.set(timestamp,[timestamp,price]);
         }
         const clean=[...byTime.values()].sort((a,b)=>a[0]-b[0]).slice(-MAX_DAYS);

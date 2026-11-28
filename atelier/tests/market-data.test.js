@@ -60,14 +60,17 @@ test('ignores prices with unsupported precision and does not invent a zero daily
     const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
     return response(symbols.map(symbol=>symbol==='BTCUSDC'
       ?{symbol,lastPrice:'60000',priceChangePercent:'not-a-number'}
-      :symbol==='ETHUSDC'
-        ?{symbol,lastPrice:'0.123456789',priceChangePercent:'1.2'}
-        :{symbol,lastPrice:'0',priceChangePercent:'2'}));
+      :symbol==='XRPUSDC'
+        ?{symbol,lastPrice:'0.6',priceChangePercent:'1.2'}
+        :symbol==='ETHUSDC'
+          ?{symbol,lastPrice:'0.123456789',priceChangePercent:'1.2'}
+          :{symbol,lastPrice:'0',priceChangePercent:'2'}));
   });
   const result=await loaded.api.getMarkets();
-  assert.equal(result.items.length,1);
-  assert.equal(result.items[0].symbol,'BTC');
-  assert.equal(result.items[0].change24h,null);
+  assert.equal(result.items.length,2);
+  assert.equal(Array.from(result.items,item=>item.symbol).sort().join(','),'BTC,XRP');
+  assert.equal(result.items.find(item=>item.symbol==='BTC').change24h,null);
+  assert.equal(result.items.find(item=>item.symbol==='XRP').price,'0.6');
 });
 
 test('falls back to individual pair requests when the batch endpoint fails',async()=>{

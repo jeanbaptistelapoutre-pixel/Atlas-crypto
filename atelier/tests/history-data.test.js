@@ -37,13 +37,14 @@ test('sanitizes the history cache: sorts closes, deduplicates timestamps and rej
   const now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-5*DAY).toISOString();
   const key='atlas-atelier-history-v1';
+  const close0=now-4*DAY+DAY-1;
   const close1=now-3*DAY+DAY-1;
   const close2=now-2*DAY+DAY-1;
   const seed={
     version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now,
     checkedWithErrors:false,lastSuccessAt:new Date(now-1000).toISOString(),
     candles:{
-      BTC:[[close2,'61000'],[close1,'60000'],[close2,'62000'],[now+DAY,'63000'],[now-5000,'0'],[now-4000,'0.000000001']],
+      BTC:[[close2,'61000'],[close0,'0.12345678'],[close1,'60000'],[close2,'62000'],[now+DAY,'63000'],[now-5000,'0'],[now-4000,'0.000000001']],
       ETH:[[close1,'3000']]
     }
   };
@@ -51,7 +52,7 @@ test('sanitizes the history cache: sorts closes, deduplicates timestamps and rej
   const loaded=loadHistory({now,initialStorage:{[key]:JSON.stringify(seed)},fetchImpl:async()=>{calls++;return {ok:true,status:200,json:async()=>[]};}});
   const result=await loaded.api.getDailyHistory(portfolio(createdAt));
   assert.equal(calls,0);
-  assert.deepEqual(Array.from(result.candlesBySymbol.BTC,row=>[row[0],row[1]]),[[close1,'60000'],[close2,'62000']]);
+  assert.deepEqual(Array.from(result.candlesBySymbol.BTC,row=>[row[0],row[1]]),[[close0,'0.12345678'],[close1,'60000'],[close2,'62000']]);
   const persisted=JSON.parse(loaded.storage[key]);
   assert.deepEqual(persisted.candles.BTC,[[close1,'60000'],[close2,'62000']]);
   assert.equal(persisted.candles.FAKE,undefined);
