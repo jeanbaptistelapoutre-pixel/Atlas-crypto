@@ -76,17 +76,18 @@
   let openingUserId=null;
   let openingPromise=null;
   let openedUserId=null;
+  let activeUserId=null;
 
   async function showApp(session) {
     if(!session||!session.user){showGate();return;}
     const authenticatedUserId=session.user.id;
     // app.js keeps the active portfolio in memory; never reuse that runtime for another account.
     // Reloading also cancels an in-flight initialization before another user can enter the app.
-    if((openedUserId&&openedUserId!==authenticatedUserId)
-      ||(openingUserId&&openingUserId!==authenticatedUserId)) {
+    if(activeUserId&&activeUserId!==authenticatedUserId) {
       window.location.reload();
       return;
     }
+    activeUserId=authenticatedUserId;
     if(openedUserId===authenticatedUserId&&appScriptPromise)return;
     if(openingPromise&&openingUserId===authenticatedUserId)return openingPromise;
     openingUserId=authenticatedUserId;

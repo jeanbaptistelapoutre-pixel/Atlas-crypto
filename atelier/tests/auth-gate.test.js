@@ -73,6 +73,7 @@ test('reloads before opening a different account in the same page runtime',async
   const loaded=loadAuthGate();
   await waitForInitialApp();
   assert.deepEqual(loaded.assignedUsers,[accountA]);
+  assert.equal(loaded.elements.get('atelier-app-shell').hidden,false);
   loaded.fireAuthEvent('SIGNED_IN',{user:{id:accountB,email:'b@example.test'}});
   assert.equal(loaded.getReloadCount(),1);
   assert.deepEqual(loaded.assignedUsers,[accountA]);

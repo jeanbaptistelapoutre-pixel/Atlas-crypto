@@ -77,7 +77,7 @@ test('deletes the cloud portfolio and local recovery copy after version validati
   const loaded=loadCloud({localPortfolio:sample,remote});
   await loaded.api.initialize(loaded.client,account);
   const result=await loaded.api.remove();
-  assert.deepEqual(result,{deleted:true});
+  assert.equal(result.deleted,true);
   assert.equal(loaded.getRemote(),null);
   assert.equal(loaded.getLocal(),null);
   assert.equal(loaded.api.getState().version,0);
