@@ -2,30 +2,74 @@
 
 Dernière vérification : 28 novembre 2026.
 
-Ce document distingue l'environnement de développement actuellement utilisé par la Preview et les travaux nécessaires avant toute publication publique.
+La configuration Supabase est résolue côté serveur par `/api/atelier-config`. Le navigateur ne contient plus d'URL ni de clé de projet en dur dans `atelier/js/supabase-config.js`.
 
-## 1. Environnement de développement déjà configuré
+## 1. Variables d'environnement Vercel
 
-Projet Supabase : `atelier-atlas-dev`
+Le projet Vercel `atlas-crypto` utilise les variables suivantes :
 
-- Région : West EU / Paris (`eu-west-3`).
-- Project URL : `https://clddyqyewsimspmizlnc.supabase.co`.
-- Le client utilise uniquement une clé Publishable `sb_publishable_...`, prévue pour être exposée dans le navigateur.
-- Aucun mot de passe PostgreSQL, aucune clé `sb_secret_...` et aucune clé `service_role` ne doivent être stockés dans le dépôt ou le code client.
+| Variable | Rôle |
+|---|---|
+| `ATLAS_SUPABASE_URL` | URL HTTPS du projet Supabase ciblé |
+| `ATLAS_SUPABASE_PUBLISHABLE_KEY` | Clé Publishable `sb_publishable_...` du projet |
+| `ATLAS_SUPABASE_ENV` | Marqueur obligatoire : `development` ou `production` |
 
-La configuration actuelle se trouve dans `atelier/js/supabase-config.js`. Elle pointe explicitement vers le projet **de développement** ci-dessus.
+Les valeurs de configuration sont enregistrées comme variables chiffrées dans Vercel. La clé Publishable est prévue pour être utilisée dans un navigateur ; elle n'est pas une clé secrète. Aucune clé `sb_secret_...`, `service_role` ou aucun mot de passe PostgreSQL ne doit être renseigné dans ces variables.
 
-## 2. Configuration Preview déjà effectuée
+### Preview — configurée pour la branche active
 
-Dans Supabase → Authentication → URL Configuration, cette URL de redirection Preview a été autorisée :
+Les trois variables sont définies sur la cible Vercel **Preview**, avec une portée limitée à la branche `feature/atelier-auth` :
+
+- `ATLAS_SUPABASE_URL` → projet `atelier-atlas-dev` ;
+- `ATLAS_SUPABASE_PUBLISHABLE_KEY` → clé Publishable de développement ;
+- `ATLAS_SUPABASE_ENV` → `development`.
+
+La Preview continue donc d'utiliser le projet de développement déjà validé. Les valeurs ne sont pas exposées dans ce document.
+
+URL Preview stable déjà autorisée dans Supabase Auth :
 
 `https://atlas-crypto-git-feature-atelier-auth-jeanbaptistelapoutre-6483.vercel.app/atelier/`
 
-La confirmation d'adresse e-mail a été testée. Un compte a été créé, son e-mail confirmé, puis une connexion a été effectuée avec succès.
+Si l'alias Preview change, sa nouvelle URL devra être ajoutée aux Redirect URLs du projet Supabase dev.
 
-L'application construit `emailRedirectTo` à partir de l'URL active. Chaque nouvel alias Preview devra donc être ajouté aux Redirect URLs si l'alias change.
+### Production — volontairement non configurée
 
-## 3. Migrations déjà exécutées dans le projet de développement
+Aucune variable Supabase n'est définie pour la cible Vercel **Production** à ce stade. C'est intentionnel : le projet Supabase de production doit d'abord être créé et initialisé.
+
+Après sa création, définir les trois variables sur **Production uniquement** :
+
+- `ATLAS_SUPABASE_URL` → URL du nouveau projet `atelier-atlas-prod` ;
+- `ATLAS_SUPABASE_PUBLISHABLE_KEY` → sa clé Publishable ;
+- `ATLAS_SUPABASE_ENV` → `production`.
+
+Ne jamais ajouter les identifiants du projet prod à la cible Preview, ni ceux du projet dev à la cible Production.
+
+## 2. Contrôle côté serveur
+
+Le fichier `api/atelier-config.js` expose uniquement `url` et `publishableKey) sur une requête GET :
+
+- le serveur lit les variables d'environnement Vercel ;
+- il vérifie que `ATLAS_SUPABASE_ENV` correspond à `VERCEL_ENV` : Preview exige `development`, Production exige `production` ;
+- il exige une URL HTTPS d'un projet `.supabase.co` ;
+- il refuse toute clé qui ne commence pas par `sb_publishable_` ;
+- il renvoie `503` sans détail interne si la configuration est absente ou incohérente ;
+- il désactive le cache de la réponse.
+
+Le fichier `atelier/js/supabase-config.js` attend cette réponse avant que `auth-gate.js` ne crée le client Supabase. Ainsi, une Production sans configuration valide échoue de façon fermée au lieu de se connecter par défaut à la base de développement.
+
+## 3. Développement local
+
+Pour utiliser l'Atelier localement avec `vercel dev`, renseigner les trois variables dans un fichier local non commité, par exemple `.env.local`, avec les valeurs du projet `atelier-atlas-dev) :
+
+```dotenv
+ATLAS_SUPABASE_ENV=development
+ATLAS_SUPABASE_URL=https://<project-ref>.supabase.co
+ATLAS_SUPABASE_PUBLISHABLE_KEY=sb_publishable_<development-key>
+```
+
+Ne jamais commiter `.env.local`. Ne pas utiliser de clé secrète.
+
+## 4. Migrations déjà exécutées dans le projet de développement
 
 Les deux migrations suivantes ont été exécutées dans Supabase → SQL Editor :
 
@@ -41,9 +85,9 @@ Les deux migrations suivantes ont été exécutées dans Supabase → SQL Editor
    - utilise `auth.uid()` pour identifier le propriétaire ;
    - impose un contrôle de version optimiste et des limites de taille/structure.
 
-Le second script a été corrigé avant exécution ; Supabase a confirmé `Success`.
+Ces migrations doivent être appliquées dans le même ordre au nouveau projet de production, puis leurs droits/RLS doivent être contrôlés.
 
-## 4. Vérifications déjà réalisées sur la Preview
+## 5. Vérifications déjà réalisées sur la Preview
 
 - Création de compte, confirmation e-mail, connexion et déconnexion.
 - Création automatique du profil.
@@ -53,40 +97,39 @@ Le second script a été corrigé avant exécution ; Supabase a confirmé `Succe
 - Connexion depuis un second navigateur avec le même compte et récupération du même portefeuille.
 - Sauvegarde JSON de secours exportée et conservée par le propriétaire du projet.
 
-La copie cloud est la référence lorsqu'elle existe. La copie locale est isolée par identifiant utilisateur et sert de secours.
+Ces validations concernent uniquement le projet de développement.
 
-## 5. Point bloquant avant la production
+## 6. Étapes obligatoires avant fusion
 
-**Ne pas fusionner la Pull Request #7 en l'état.**
+**La PR #7 doit rester en brouillon jusqu'à la validation de la configuration et de la recette de production.**
 
-Le fichier `atelier/js/supabase-config.js` contient actuellement l'URL et la clé Publishable du projet **atelier-atlas-dev**. Si cette branche était fusionnée telle quelle, la version de production utiliserait elle aussi le projet Supabase de développement.
+1. Créer un projet Supabase dédié à la production, par exemple `atelier-atlas-prod`, dans une région européenne.
+2. Définir les trois variables Vercel sur la cible Production uniquement.
+3. Appliquer les deux migrations SQL au nouveau projet, dans l'ordre, puis vérifier les droits et RLS.
+4. Activer le provider Email et conserver la confirmation d'adresse.
+5. Configurer le Site URL `https://atlas-crypto-three.vercel.app` et les Redirect URLs, notamment `https://atlas-crypto-three.vercel.app/atelier/`.
+6. Créer un compte de test Production et valider inscription, confirmation, connexion, récupération, lecture, sauvegarde, conflit et suppression.
+7. Vérifier que la Preview utilise toujours `atelier-atlas-dev` et que la cible Production utilise exclusivement `atelier-atlas-prod`.
+8. Effectuer la recette de séparation de deux comptes distincts.
+9. Contrôler l'encyclopédie publique et le laboratoire Bitcoin sur Preview.
 
-Le projet Vercel ne possède actuellement aucune variable d'environnement de configuration Supabase. Il faut donc mettre en place une séparation explicite des configurations Preview et Production avant la fusion.
+La fusion vers `main) et toute mise en production nécessitent ensuite un accord explicite du propriétaire du projet.
 
-Approche recommandée :
+## 7. Sécurité — règles à conserver
 
-1. Créer un projet Supabase distinct pour la production, par exemple `atelier-atlas-prod`, dans une région européenne.
-2. Préparer une configuration Supabase propre à chaque cible de déploiement : Preview → projet dev ; Production → projet prod. Ne jamais exposer une clé secrète ; seule une clé Publishable est côté navigateur.
-3. Appliquer les deux migrations SQL au projet de production, dans l'ordre, et vérifier les droits/RLS.
-4. Configurer dans le projet Supabase de production l'URL de site `https://atlas-crypto-three.vercel.app` et les Redirect URLs nécessaires.
-5. Tester l'inscription, confirmation e-mail, connexion, récupération de mot de passe, lecture/écriture et suppression avec un compte de test de production.
-6. Confirmer le fonctionnement de la Preview de développement après séparation, puis seulement envisager la fusion.
-
-Tant que cette séparation n'est pas réalisée, la Preview demeure reliée au projet de développement et la production doit rester inchangée.
-
-## 6. Sécurité — règles à conserver
-
-- Ne jamais placer une clé `sb_secret_...` ou `service_role` dans le JavaScript client, le dépôt ou une variable publique `VITE_...`.
+- Ne jamais placer une clé `sb_secret_...` ou `service_role` dans le JavaScript client, le dépôt ou une variable publique.
 - Ne jamais désactiver RLS sur une table contenant des données utilisateurs.
 - Les fonctions RPC doivent continuer à dériver le propriétaire de `auth.uid()`, jamais d'un identifiant transmis par le navigateur.
 - Les droits SQL directs des rôles `anon` et `authenticated` sur `user_portfolios` doivent rester révoqués.
 - Toute nouvelle table utilisateur doit avoir une politique d'accès minimale et une migration versionnée.
 - Garder une sauvegarde JSON tant que la synchronisation et l'accès multi-appareil n'ont pas été durablement validés.
 
-## 7. Références
+## 8. Références
 
+- `api/atelier-config.js`
+- `atelier/js/supabase-config.js`
+- `atelier/js/auth-gate.js`
 - `supabase/migrations/20261128230000_profiles.sql`
 - `supabase/migrations/20261128232000_portfolio_cloud.sql`
 - `atelier/CLOUD-PORTFOLIO-MIGRATION.md`
-- `atelier/js/supabase-config.js`
 - Pull Request : https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto/pull/7
