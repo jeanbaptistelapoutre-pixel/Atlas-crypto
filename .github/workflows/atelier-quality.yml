@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feature/atelier-mvp
+      - feature/atelier-auth
     paths:
       - 'atelier/**'
       - '.github/workflows/atelier-quality.yml'

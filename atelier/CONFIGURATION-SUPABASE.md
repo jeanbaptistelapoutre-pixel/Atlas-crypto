@@ -13,7 +13,7 @@ La clé Publishable est destinée à être exposée dans une application web. El
 ## Configuration à effectuer dans le tableau de bord
 
 1. Dans Supabase, ouvrir **Authentication → URL Configuration**.
-2. Après le premier déploiement Vercel de la branche `feature/atelier-auth`, ajouter l'URL exacte de la Preview suivie de `/atelier/` dans **Redirect URLs**.
+2. Ajouter cette Preview Vercel dans **Redirect URLs** : `https://atlas-crypto-git-feature-atelier-auth-jeanbaptistelapoutre-6483.vercel.app/atelier/`.
 3. Ajouter aussi `http://localhost:3000/atelier/` aux Redirect URLs pour les tests locaux si nécessaire.
 4. Laisser la confirmation d'adresse e-mail activée avant l'ouverture publique.
 5. Dans **Authentication → Providers → Email**, vérifier que le fournisseur Email est actif.

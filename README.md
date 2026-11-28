@@ -10,10 +10,6 @@ Atlas Crypto est une ressource francophone gratuite consacrée à la monnaie, Bi
 - Les cours approfondis comprennent, selon le sujet, des objectifs pédagogiques, un plan de lecture, des explications progressives, des schémas, des exemples, des interactions, un glossaire, des quiz et des sources.
 - `laboratoire-bitcoin.html` propose des démonstrations pédagogiques autour des transactions UTXO, des empreintes, des arbres de Merkle et de la preuve de travail.
 
-## Atelier Atlas — espace membre en construction
-
-La branche `feature/atelier-auth` ajoute une première couche d'authentification Supabase : inscription, connexion, confirmation e-mail, récupération de mot de passe et déconnexion. Une migration SQL minimale crée les profils avec des politiques RLS individuelles. Le portefeuille actuel reste local au navigateur dans cette première étape ; sa migration vers PostgreSQL n'est pas encore activée. Voir `atelier/CONFIGURATION-SUPABASE.md`.
-
 ## Atelier Atlas — portefeuille virtuel Spot
 
 L’Atelier est un espace séparé sous `atelier/`, accessible depuis la navigation du site. La première version fonctionnelle est le portefeuille virtuel Spot :
