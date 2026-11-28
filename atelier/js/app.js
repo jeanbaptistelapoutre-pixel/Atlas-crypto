@@ -566,7 +566,7 @@
     if(!portfolio||!portfolio.transactions.length)return;
     const rows=[['Date','Opération','Actif','Quantité','Prix de référence (USDC)','Montant brut (USDC)','Taux de commission (pb)','Frais (USDC)','Débit/crédit net (USDC)','P&L réalisé (USDC)','Source']];
     for(const tx of [...portfolio.transactions].reverse()) {
-      rows.push([tx.timestamp,tx.side==='buy'?'Achat':'Vente',tx.symbol,tx.quantity,tx.price,engine.unitsToString(tx.grossMicro,6,6),tx.feeBps===undefined?'':tx.feeBps,engine.unitsToString(tx.feeMicro,6,6),engine.unitsToString(tx.netMicro,6,6),engine.unitsToString(tx.realizedPnlMicro||'0',6,6),tx.source||'']);
+      rows.push([tx.timestamp,tx.side==='buy'?'Achat':'Vente',tx.symbol,tx.quantity,tx.price,engine.unitsToString(tx.grossMicro,6,6),tx.feeBps===undefined?'':tx.feeBps,engine.unitsToString(tx.feeMicro,6,6),engine.unitsToString(tx.netMicro,6,6),engine.unitsToString(tx.realizedPnlMicro||'0',6,6),fmt.sanitizeCsvText(tx.source||'')]);
     }
     const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(';')).join('\r\n');
     download('atlas-atelier-transactions-'+new Date().toISOString().slice(0,10)+'.csv',csv,'text/csv;charset=utf-8');

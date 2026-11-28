@@ -44,3 +44,13 @@ test('does not assign a positive or negative colour to an unknown or flat daily 
   assert.equal(format.formatChangeClass('1.25'),'positive');
   assert.equal(format.formatChangeClass('-0.01'),'negative');
 });
+
+
+test('neutralizes spreadsheet formula prefixes in imported free-text CSV fields',()=>{
+  const format=loadFormat();
+  assert.equal(format.sanitizeCsvText('Binance Spot'),'Binance Spot');
+  assert.equal(format.sanitizeCsvText('=HYPERLINK("https://example.invalid")'),"'=HYPERLINK(\"https://example.invalid\")");
+  assert.equal(format.sanitizeCsvText('  +SUM(1,1)'),"'  +SUM(1,1)");
+  assert.equal(format.sanitizeCsvText('\\t@SUM(1,1)'),"'\\t@SUM(1,1)");
+  assert.equal(format.sanitizeCsvText('-123.45'),"'-123.45");
+});
