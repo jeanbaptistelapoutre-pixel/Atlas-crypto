@@ -1,0 +1,132 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+
+const assets=[
+  {symbol:'BTC',pair:'BTCUSDC'},
+  {symbol:'ETH',pair:'ETHUSDC'}
+];
+const engineSource=fs.readFileSync(path.join(__dirname,'..','js','portfolio-engine.js'),'utf8');
+const storeSource=fs.readFileSync(path.join(__dirname,'..','js','portfolio-store.js'),'utf8');
+
+function loadStore({seed={},failRead=false,failWrite=false,failRemove=false}={}) {
+  const values=new Map(Object.entries(seed));
+  const localStorage={
+    getItem(key) {
+      if(failRead)throw new Error('Storage access denied');
+      return values.has(key)?values.get(key):null;
+    },
+    setItem(key,value) {
+      if(failWrite)throw new Error('QuotaExceededError');
+      values.set(key,String(value));
+    },
+    removeItem(key) {
+      if(failRemove)throw new Error('Storage access denied');
+      values.delete(key);
+    }
+  };
+  const context=vm.createContext({window:{AtlasMarketData:{assets}},localStorage,console});
+  vm.runInContext(engineSource,context,{filename:'portfolio-engine.js'});
+  vm.runInContext(storeSource,context,{filename:'portfolio-store.js'});
+  return {
+    engine:context.window.AtlasPortfolioEngine,
+    store:context.window.AtlasPortfolioStore,
+    values
+  };
+}
+
+test('saves and reloads a valid portfolio without changing its ledger',()=>{
+  const loaded=loadStore();
+  const portfolio=loaded.engine.createPortfolio('2500');
+  loaded.store.save(portfolio);
+  const restored=loaded.store.load();
+  assert.equal(JSON.stringify(restored),JSON.stringify(portfolio));
+  assert.equal(loaded.store.getLoadIssue(),null);
+});
+
+test('does not delete or overwrite unreadable local data when JSON is corrupted',()=>{
+  const raw='{not valid JSON';
+  const loaded=loadStore({seed:{'atlas-atelier-portfolio-v1':raw}});
+  assert.equal(loaded.store.load(),null);
+  assert.match(loaded.store.getLoadIssue(),/pas pu être lues/);
+  assert.equal(loaded.values.get('atlas-atelier-portfolio-v1'),raw);
+});
+
+test('reports blocked localStorage reads without silently deleting data',()=>{
+  const raw='preserve-me';
+  const loaded=loadStore({seed:{'atlas-atelier-portfolio-v1':raw},failRead:true});
+  assert.equal(loaded.store.load(),null);
+  assert.match(loaded.store.getLoadIssue(),/pas pu être lues/);
+  assert.equal(loaded.values.get('atlas-atelier-portfolio-v1'),raw);
+});
+
+test('a failed quota write leaves the previous saved portfolio unchanged',()=>{
+  const loaded=loadStore();
+  const previous=loaded.engine.createPortfolio('1000');
+  loaded.store.save(previous);
+  const original=loaded.values.get('atlas-atelier-portfolio-v1');
+  const blocked=loadStore({seed:{'atlas-atelier-portfolio-v1':original},failWrite:true});
+  assert.throws(()=>blocked.store.save(previous),/ne peut pas enregistrer/);
+  assert.equal(blocked.values.get('atlas-atelier-portfolio-v1'),original);
+  assert.equal(JSON.stringify(blocked.store.load()),JSON.stringify(previous));
+});
+
+test('valid backup parsing has no storage side effect until the caller saves it',()=>{
+  const existing=loadStore();
+  const current=existing.engine.createPortfolio('1000');
+  const imported=existing.engine.createPortfolio('2500');
+  existing.store.save(current);
+  const before=existing.values.get('atlas-atelier-portfolio-v1');
+  const parsed=existing.store.parseBackup(JSON.stringify(imported));
+  assert.equal(JSON.stringify(parsed),JSON.stringify(imported));
+  assert.equal(existing.values.get('atlas-atelier-portfolio-v1'),before);
+});
+
+test('rejects malformed, oversized and structurally invalid backups',()=>{
+  const loaded=loadStore();
+  const valid=loaded.engine.createPortfolio('1000');
+  assert.throws(()=>loaded.store.parseBackup('{bad JSON'),/JSON valide/);
+  assert.throws(()=>loaded.store.parseBackup(' '.repeat(5_000_001)),/trop volumineux/);
+  const invalid={...valid,assets:{FAKE:{quantityUnits:'1',costBasisMicro:'1'}}};
+  assert.throws(()=>loaded.store.parseBackup(JSON.stringify(invalid)),/sauvegarde de portefeuille Atlas valide/);
+  assert.equal(loaded.values.size,0);
+});
+
+test('clear removes only the portfolio key and resets the storage warning',()=>{
+  const loaded=loadStore({seed:{'atlas-atelier-portfolio-v1':'old','unrelated-key':'keep'}});
+  loaded.store.load();
+  loaded.store.clear();
+  assert.equal(loaded.values.has('atlas-atelier-portfolio-v1'),false);
+  assert.equal(loaded.values.get('unrelated-key'),'keep');
+  assert.equal(loaded.store.getLoadIssue(),null);
+});
+
+
+test('scopes local portfolio storage to the authenticated account and migrates the legacy key once',()=>{
+  const loaded=loadStore();
+  const accountA='11111111-1111-4111-8111-111111111111';
+  const accountB='22222222-2222-4222-8222-222222222222';
+  const portfolio=loaded.engine.createPortfolio('2500');
+  loaded.store.save(portfolio);
+  loaded.store.setUser(accountA);
+  assert.equal(loaded.store.getStorageKey(),'atlas-atelier-portfolio-v1:'+accountA);
+  assert.equal(JSON.stringify(loaded.store.load()),JSON.stringify(portfolio));
+  assert.equal(loaded.values.has('atlas-atelier-portfolio-v1'),false);
+  loaded.store.setUser(accountB);
+  assert.equal(loaded.store.load(),null);
+  assert.equal(loaded.store.getLoadIssue(),null);
+});
+
+test('does not import one account local portfolio into a different account',()=>{
+  const loaded=loadStore();
+  const accountA='11111111-1111-4111-8111-111111111111';
+  const accountB='22222222-2222-4222-8222-222222222222';
+  const portfolio=loaded.engine.createPortfolio('2500');
+  loaded.store.setUser(accountA);loaded.store.save(portfolio);
+  loaded.store.setUser(accountB);
+  assert.equal(loaded.store.load(),null);
+  assert.equal(loaded.store.getStorageKey(),'atlas-atelier-portfolio-v1:'+accountB);
+});

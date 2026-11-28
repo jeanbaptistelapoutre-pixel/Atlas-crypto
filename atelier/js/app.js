@@ -1,0 +1,789 @@
+(() => {
+  'use strict';
+  const $ = (selector) => document.querySelector(selector);
+  const engine = window.AtlasPortfolioEngine;
+  const store = window.AtlasPortfolioStore;
+  const fmt = window.AtlasFormat;
+  let portfolio = Object.prototype.hasOwnProperty.call(window,'AtlasInitialPortfolio') ? window.AtlasInitialPortfolio : store.load();
+  let markets = [];
+  let marketBySymbol = {};
+  let marketsUpdatedAt = null;
+  let marketBusy = false;
+  let tradeSide = 'buy';
+  let tradeInputMode = 'quote';
+  let currentPreview = null;
+  let historyInfo = null;
+  let historyPoints = [];
+  let historyBenchmarks = {BTC:[],ETH:[]};
+  let historyRange = '30';
+  let historyBusy = false;
+  let historyRefreshQueued = false;
+  let historyError = null;
+  let historyFilterSymbol = 'all';
+  let historyFilterSide = 'all';
+  let historyVisibleCount = 50;
+  let expandedHoldingSymbol = null;
+  let currentValuation = null;
+
+  const setupPanel = $('#portfolio-setup');
+  const dashboard = $('#portfolio-dashboard');
+  const marketState = $('#market-state');
+  const marketStateText = $('#market-state-text');
+  const tradeDialog = $('#trade-dialog');
+  const settingsDialog = $('#settings-dialog');
+  const confirmDialog = $('#confirm-dialog');
+
+  function formatSignedMicro(value) {
+    const n = Number(BigInt(value)) / 1e6;
+    const abs = fmt.formatMoney(Math.abs(n));
+    if (n > 0) return '+' + abs;
+    if (n < 0) return '−' + abs;
+    return abs;
+  }
+  function pnlClass(value) {
+    const n = BigInt(value);
+    return n > 0n ? 'positive' : n < 0n ? 'negative' : '';
+  }
+  function percentFromMicro(pnl, base) {
+    const denominator = BigInt(base);
+    if (denominator === 0n) return null;
+    return Number(BigInt(pnl)) / Number(denominator) * 100;
+  }
+  function setMarketState(type, message) {
+    marketState.className = 'market-state ' + type;
+    marketStateText.textContent = message;
+  }
+  function canTrade() {
+    const receivedAt=Date.parse(marketsUpdatedAt||'');
+    const age=Date.now()-receivedAt;
+    return markets.length>0&&Number.isFinite(receivedAt)&&age>=0&&age<120000;
+  }
+  let portfolioSaveBusy=false;
+  async function save(nextPortfolio=portfolio) {
+    if(portfolioSaveBusy)throw new Error('Une sauvegarde est déjà en cours. Patientez quelques secondes.');
+    portfolioSaveBusy=true;
+    try { return await window.AtlasCloudPortfolioStore.save(nextPortfolio); }
+    finally { portfolioSaveBusy=false; }
+  }
+  function download(filename, content, type) {
+    const blob = new Blob([content], {type});
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+
+  function renderMode() {
+    setupPanel.hidden = Boolean(portfolio);
+    dashboard.hidden = !portfolio;
+    const storageIssue=store.getLoadIssue();
+    $('#storage-warning').hidden=!storageIssue;
+    $('#storage-warning-text').textContent=storageIssue||'';
+    $('#setup-form').hidden=Boolean(storageIssue);
+    if (portfolio) renderDashboard();
+  }
+
+  function renderMarketList() {
+    const target = $('#market-list');
+    if (!markets.length) {
+      target.innerHTML = '<div class="market-loading">Aucun cours disponible pour le moment. Vérifiez votre connexion ou réessayez plus tard.</div>';
+      return;
+    }
+    target.innerHTML = markets.map(item => {
+      const changeClass = fmt.formatChangeClass(item.change24h);
+      return '<div class="market-row"><div class="market-asset"><span class="asset-icon">'+fmt.escapeHtml(item.mark)+'</span><div><strong>'+fmt.escapeHtml(item.name)+'</strong><small>'+fmt.escapeHtml(item.symbol)+'/USDC</small></div></div><span class="market-price">'+fmt.formatPrice(item.price)+'</span><span class="market-change '+changeClass+'">'+fmt.formatPct(item.change24h)+'</span><button class="text-button market-buy" type="button" data-market-buy="'+fmt.escapeHtml(item.symbol)+'">Acheter</button></div>';
+    }).join('');
+  }
+
+  function renderHoldings(valuation) {
+    currentValuation=valuation;
+    const body=$('#holdings-body'),empty=$('#holdings-empty');
+    if(!valuation.positions.length){body.innerHTML='';expandedHoldingSymbol=null;empty.hidden=false;return;}
+    empty.hidden=true;
+    const bySymbol=Object.fromEntries(markets.map(item=>[item.symbol,item])),rows=[];
+    valuation.positions.forEach(position=>{
+      const asset=bySymbol[position.symbol]||{name:position.symbol,mark:'◈'};
+      const qtyUnits=BigInt(position.quantityUnits),qty=engine.unitsToString(position.quantityUnits,8,8);
+      const avgPriceUnits=qtyUnits>0n?(BigInt(position.costBasisMicro)*10000000000n)/qtyUnits:0n;
+      const averagePrice=fmt.formatPrice(engine.unitsToString(avgPriceUnits,8,8));
+      const price=position.missingPrice?'Indisponible':fmt.formatPrice(engine.unitsToString(position.priceUnits,8,8));
+      const value=position.missingPrice?'—':fmt.formatUsdc(position.marketValueMicro);
+      const pnl=position.missingPrice?'—':formatSignedMicro(position.unrealizedPnlMicro);
+      const cls=position.missingPrice?'':pnlClass(position.unrealizedPnlMicro);
+      const expanded=expandedHoldingSymbol===position.symbol,safeSymbol=fmt.escapeHtml(position.symbol);
+      rows.push('<tr><td><div class="asset-cell"><span class="asset-icon">'+fmt.escapeHtml(asset.mark)+'</span><span><strong>'+fmt.escapeHtml(asset.name)+'</strong><small>'+safeSymbol+'</small></span></div></td><td>'+fmt.formatQty(qty,8)+' '+safeSymbol+'</td><td>'+averagePrice+'</td><td>'+price+'</td><td>'+value+'</td><td class="'+cls+'">'+pnl+'</td><td class="holding-actions"><button class="text-button" type="button" data-holding-details="'+safeSymbol+'" aria-expanded="'+String(expanded)+'" aria-controls="holding-details-'+safeSymbol+'">'+(expanded?'Masquer':'Détails')+'</button><button class="text-button" type="button" data-holding-sell="'+safeSymbol+'">Vendre</button></td></tr>');
+      if(expanded){
+        const related=portfolio.transactions.filter(tx=>tx.symbol===position.symbol),visibleRelated=related.slice(0,50);
+        const txRows=visibleRelated.map(tx=>'<tr><td>'+fmt.escapeHtml(fmt.formatDate(tx.timestamp))+'</td><td class="'+(tx.side==='buy'?'side-buy':'side-sell')+'">'+(tx.side==='buy'?'ACHAT':'VENTE')+'</td><td>'+fmt.formatQty(tx.quantity,8)+' '+safeSymbol+'</td><td>'+fmt.formatPrice(tx.price)+'</td><td>'+fmt.formatUsdc(tx.feeMicro)+'</td><td>'+(tx.side==='sell'?formatSignedMicro(tx.realizedPnlMicro):'—')+'</td></tr>').join('');
+        rows.push('<tr class="holding-details-row"><td colspan="7"><div class="holding-details" id="holding-details-'+safeSymbol+'"><div class="holding-detail-summary"><span><small>PRIX MOYEN D’ACQUISITION</small><strong>'+averagePrice+'</strong></span><span><small>PRIX DE REVIENT RESTANT</small><strong>'+fmt.formatUsdc(position.costBasisMicro)+'</strong></span><span><small>OPÉRATIONS ASSOCIÉES</small><strong>'+related.length+'</strong></span></div><div class="holding-detail-history"><table><thead><tr><th>DATE</th><th>TYPE</th><th>QUANTITÉ</th><th>PRIX</th><th>FRAIS</th><th>P&L RÉALISÉ</th></tr></thead><tbody>'+(txRows||'<tr><td colspan="6">Aucune opération associée.</td></tr>')+'</tbody></table></div>'+(related.length>50?'<p class="holding-detail-note">Affichage des 50 opérations les plus récentes sur '+related.length+'. L’export CSV conserve l’historique complet.</p>':'')+'</div></td></tr>');
+      }
+    });
+    body.innerHTML=rows.join('');
+  }
+  function renderHistory() {
+    const body=$('#history-body'),empty=$('#transactions-empty'),symbolSelect=$('#history-filter-asset'),sideSelect=$('#history-filter-side'),countLabel=$('#history-count'),moreButton=$('#history-load-more');
+    const symbols=[...new Set(portfolio.transactions.map(tx=>tx.symbol))].sort();
+    const options='<option value="all">Tous les actifs</option>'+symbols.map(symbol=>'<option value="'+fmt.escapeHtml(symbol)+'">'+fmt.escapeHtml(symbol)+'</option>').join('');
+    if(symbolSelect.innerHTML!==options)symbolSelect.innerHTML=options;
+    if(!symbols.includes(historyFilterSymbol))historyFilterSymbol='all';
+    symbolSelect.value=historyFilterSymbol;sideSelect.value=historyFilterSide;
+    const filtered=portfolio.transactions.filter(tx=>(historyFilterSymbol==='all'||tx.symbol===historyFilterSymbol)&&(historyFilterSide==='all'||tx.side===historyFilterSide));
+    const rows=filtered.slice(0,historyVisibleCount);
+    empty.hidden=rows.length>0;
+    empty.textContent=portfolio.transactions.length?'Aucune opération ne correspond aux filtres sélectionnés.':'Vos transactions apparaîtront ici après votre première opération.';
+    body.innerHTML=rows.map(tx=>{
+      const sideLabel=tx.side==='buy'?'ACHAT':'VENTE',sideClass=tx.side==='buy'?'side-buy':'side-sell';
+      return '<tr><td>'+fmt.escapeHtml(fmt.formatDate(tx.timestamp))+'</td><td class="'+sideClass+'">'+sideLabel+'</td><td><strong>'+fmt.escapeHtml(tx.symbol)+'</strong></td><td>'+fmt.formatQty(tx.quantity,8)+'</td><td>'+fmt.formatPrice(tx.price)+'</td><td>'+fmt.formatUsdc(tx.feeMicro)+'</td></tr>';
+    }).join('');
+    countLabel.textContent=filtered.length?('Affichage de '+rows.length+' sur '+filtered.length+' opération'+(filtered.length>1?'s':'')):'0 opération';
+    moreButton.hidden=rows.length>=filtered.length;
+  }
+
+  function renderAllocation(valuation) {
+    const svg=$('#allocation-donut');
+    const slices=$('#allocation-donut-slices');
+    const list=$('#allocation-list');
+    const total=$('#allocation-total');
+    const status=$('#allocation-status');
+    const centerShare=$('#allocation-donut-share');
+    const centerCaption=$('#allocation-donut-caption');
+    const allocation=engine.buildPortfolioAllocation(portfolio,valuation);
+    if(!allocation.complete) {
+      slices.innerHTML='';
+      centerShare.textContent='—';
+      centerCaption.textContent='COURS INCOMPLETS';
+      list.innerHTML='<div class="allocation-unavailable">Répartition indisponible tant que tous les cours nécessaires ne sont pas reçus.</div>';
+      total.textContent='Indisponible';
+      svg.setAttribute('aria-label','Répartition indisponible : valorisation partielle.');
+      status.textContent='Aucune pondération approximative n’est affichée. Les positions dont le cours manque restent exclues jusqu’à la réception de données complètes.';
+      return;
+    }
+    const colors={
+      USDC:'#848e9c',BTC:'#2962ff',ETH:'#4777e8',SOL:'#5e8be8',XRP:'#739de0',
+      BNB:'#87add8',DOGE:'#9bbbd3',ADA:'#aec9ce',LINK:'#c0d7d9'
+    };
+    const names=Object.fromEntries(window.AtlasMarketData.assets.map(asset=>[asset.symbol,asset.name]));
+    const items=[...allocation.items].sort((a,b)=>{
+      const left=BigInt(a.valueMicro),right=BigInt(b.valueMicro);
+      return left===right?0:left>right?-1:1;
+    });
+    const colorFor=symbol=>colors[symbol]||'#91a8c7';
+    const aria=items.map(item=>(item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol))+' '+fmt.formatPct(item.shareBps/100)).join(', ');
+    const radius=79;
+    const circumference=2*Math.PI*radius;
+    let offset=0;
+    slices.innerHTML=items.map(item=>{
+      const length=circumference*item.shareBps/10000;
+      const color=colorFor(item.symbol);
+      const circle='<circle class="allocation-donut-slice" cx="110" cy="110" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="27" stroke-dasharray="'+length.toFixed(3)+' '+(circumference-length).toFixed(3)+'" stroke-dashoffset="'+(-offset).toFixed(3)+'"/>';
+      offset+=length;
+      return circle;
+    }).join('');
+    centerShare.textContent='100 %';
+    centerCaption.textContent='DU PORTEFEUILLE';
+    list.innerHTML=items.map(item=>{
+      const color=colorFor(item.symbol);
+      const name=item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol);
+      return '<div class="allocation-item"><span class="allocation-dot" style="background:'+color+'" aria-hidden="true"></span><div class="allocation-name"><strong>'+fmt.escapeHtml(name)+'</strong><small>'+fmt.escapeHtml(item.symbol)+'</small></div><div class="allocation-values"><strong>'+fmt.formatPct(item.shareBps/100)+'</strong><small>'+fmt.formatUsdc(item.valueMicro)+'</small></div></div>';
+    }).join('');
+    total.textContent=fmt.formatUsdc(allocation.totalValueMicro);
+    svg.setAttribute('aria-label','Répartition du portefeuille : '+aria+'. Total : '+fmt.formatUsdc(allocation.totalValueMicro)+'.');
+    status.textContent='Répartition calculée sur la valeur de marché actuelle, liquidités incluses. Les pondérations sont arrondies au centième et totalisent exactement 100,00 %.';
+  }
+
+  function renderDashboard() {
+    if (!portfolio) return;
+    marketBySymbol = Object.fromEntries(markets.map(item => [item.symbol,item]));
+    const valuation = engine.valuePortfolio(portfolio,marketBySymbol);
+    $('#cash-balance').textContent = fmt.formatUsdc(portfolio.cashMicro);
+    $('#realized-pnl').textContent = formatSignedMicro(portfolio.realizedPnlMicro);
+    $('#realized-pnl').className = pnlClass(portfolio.realizedPnlMicro);
+    $('#unrealized-pnl').textContent = valuation.complete ? formatSignedMicro(valuation.unrealizedPnlMicro) : 'Indisponible';
+    $('#unrealized-pnl').className = valuation.complete ? pnlClass(valuation.unrealizedPnlMicro) : '';
+    $('#portfolio-value').textContent = valuation.complete ? fmt.formatUsdc(valuation.totalValueMicro) : 'Cours incomplets';
+    const pnl = valuation.totalPnlMicro;
+    if (valuation.complete && pnl !== null) {
+      const percent = percentFromMicro(pnl,portfolio.initialCapitalMicro);
+      $('#portfolio-performance').textContent = formatSignedMicro(pnl)+' · '+fmt.formatPct(percent)+' depuis la création';
+      $('#portfolio-performance').className = pnlClass(pnl);
+    } else {
+      $('#portfolio-performance').textContent = 'Valorisation partielle : un ou plusieurs cours sont indisponibles.';
+      $('#portfolio-performance').className = '';
+    }
+    renderAllocation(valuation);
+    renderHoldings(valuation);
+    renderHistory();
+    const updated = marketsUpdatedAt ? fmt.formatDate(marketsUpdatedAt) : 'Aucune donnée reçue';
+    $('#last-updated').textContent = marketsUpdatedAt ? 'Dernière réception : '+updated+(canTrade()?'':' · données possiblement périmées') : 'Cours en attente…';
+    const cloudState=window.AtlasCloudPortfolioStore.getState();
+    const syncLabel=cloudState.localCopyWarning?'Synchronisé en ligne · copie locale indisponible':'Synchronisé avec votre compte Atelier';
+    $('#portfolio-storage-note').textContent='◈ '+syncLabel+' · Capital initial : '+fmt.formatUsdc(portfolio.initialCapitalMicro);
+  }
+
+  function visibleHistoryPoints() {
+    if(historyRange==='all'||!historyPoints.length)return historyPoints;
+    const latest=historyPoints[historyPoints.length-1].timestamp;
+    const cutoff=latest-Number(historyRange)*86400000;
+    const filtered=historyPoints.filter(point=>point.timestamp>=cutoff);
+    return filtered.length?filtered:[historyPoints[historyPoints.length-1]];
+  }
+
+  function visibleBenchmarkPoints(points) {
+    if(!points?.length||!historyPoints.length)return [];
+    if(historyRange==='all')return points;
+    const latest=historyPoints[historyPoints.length-1].timestamp;
+    const cutoff=latest-Number(historyRange)*86400000;
+    return points.filter(point=>point.timestamp>=cutoff&&point.timestamp<=latest);
+  }
+
+  function formatSeriesReturn(points) {
+    if(!points||points.length<2)return null;
+    const first=Number(BigInt(points[0].valueMicro));
+    const last=Number(BigInt(points[points.length-1].valueMicro));
+    return first>0?(last/first-1)*100:null;
+  }
+
+  function renderBenchmarkReturn(id, points) {
+    const value=$(id);
+    const pct=formatSeriesReturn(points);
+    value.textContent=pct===null?'—':fmt.formatPct(pct);
+    value.className=pct===null?'':pct>0?'positive':pct<0?'negative':'';
+    const detail=$(id+'-detail');
+    if(detail)detail.textContent=points.length>1?points.length+' clôtures comparables':'Historique comparable insuffisant';
+  }
+
+  function renderPerformancePanel() {
+    const panel=$('#performance-panel');
+    const empty=$('#history-empty');
+    const statusLabel=$('#history-status-label');
+    const status=$('#history-status');
+    const svg=$('#performance-chart');
+    const visible=visibleHistoryPoints();
+    const visibleDaily=visible.filter(point=>point.kind==='daily-close');
+    const hasDailyClose=visibleDaily.length>0;
+    const visibleBtc=visibleBenchmarkPoints(historyBenchmarks.BTC?.points||[]);
+    const visibleEth=visibleBenchmarkPoints(historyBenchmarks.ETH?.points||[]);
+    panel.hidden=!hasDailyClose;
+    empty.hidden=hasDailyClose;
+    $('#export-track-record').disabled=!historyPoints.some(point=>point.kind==='daily-close');
+    const legendAvailability={portfolio:hasDailyClose,btc:visibleBtc.length>0,eth:visibleEth.length>0};
+    document.querySelectorAll('[data-legend-series]').forEach(item=>{
+      item.hidden=!legendAvailability[item.dataset.legendSeries];
+    });
+    document.querySelectorAll('[data-history-range]').forEach(button=>{
+      const active=button.dataset.historyRange===historyRange;
+      button.classList.toggle('active',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
+    if(!hasDailyClose) {
+      $('#history-points').textContent='0';
+      $('#history-return').textContent='—';
+      $('#history-return').className='';
+      $('#history-range-label').textContent='En attente de clôtures journalières';
+      $('#history-drawdown').textContent='—';
+      $('#history-drawdown').className='';
+      $('#history-drawdown-label').textContent='Indisponible';
+      $('#benchmark-btc-return').textContent='—';
+      $('#benchmark-eth-return').textContent='—';
+      $('#benchmark-btc-return-detail').textContent='Historique comparable insuffisant';
+      $('#benchmark-eth-return-detail').textContent='Historique comparable insuffisant';
+      svg.innerHTML='';
+      const issue=historyError||(historyInfo?.errors?.length
+        ?'La dernière récupération historique est incomplète : '+historyInfo.errors.map(item=>item.symbol+' ('+item.message+')').join(' · ')
+        :null);
+      if(issue) {
+        empty.querySelector('strong').textContent='Historique temporairement indisponible.';
+        empty.querySelector('p').textContent=issue+' Vos transactions restent enregistrées ; les données en cache sont conservées et une nouvelle tentative sera effectuée selon le délai de la source.';
+        statusLabel.textContent='SOURCE INDISPONIBLE';
+      } else {
+        empty.querySelector('strong').textContent='Votre historique se construit.';
+        empty.querySelector('p').textContent='Une valeur de départ seule ne constitue pas encore un historique de performance. La première courbe apparaîtra après réception de clôtures journalières complètes pour les actifs détenus.';
+        statusLabel.textContent='EN ATTENTE';
+      }
+      return;
+    }
+
+    const commonBenchmarkDates=new Set(visibleBtc.map(point=>point.timestamp));
+    const comparablePortfolio=visible.filter(point=>point.kind==='daily-close'&&commonBenchmarkDates.has(point.timestamp));
+    const hasComparableWindow=comparablePortfolio.length>=2&&visibleBtc.length>=2&&visibleEth.length>=2;
+    const returnPoints=hasComparableWindow?comparablePortfolio:visible;
+    const first=returnPoints[0];
+    const last=returnPoints[returnPoints.length-1];
+    const firstValue=Number(BigInt(first.valueMicro))/1e6;
+    const lastValue=Number(BigInt(last.valueMicro))/1e6;
+    const periodReturn=returnPoints.length>=2&&firstValue>0?(lastValue/firstValue-1)*100:null;
+    $('#history-return').textContent=periodReturn===null?'—':fmt.formatPct(periodReturn);
+    $('#history-return').className=periodReturn===null?'':periodReturn>0?'positive':periodReturn<0?'negative':'';
+
+    const rangeLabel=historyRange==='all'
+      ?(historyInfo?.truncated?'Période disponible · 1 000 jours maximum':'Depuis la création du portefeuille')
+      :'Sur les '+historyRange+' derniers jours';
+    const preciseRangeLabel=historyRange==='all'&&hasComparableWindow&&!historyInfo?.truncated
+      ?'Depuis la première clôture UTC commune'
+      :rangeLabel;
+    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · dates communes BTC/ETH':' · série Atlas')+(periodReturn===null?' · historique insuffisant pour calculer le rendement':'');
+    $('#history-points').textContent=String(visible.filter(point=>point.kind==='daily-close').length);
+
+    const riskPoints=hasComparableWindow?comparablePortfolio:visible;
+    let peak=0;
+    let maxDrawdown=0;
+    riskPoints.forEach(point=>{
+      const value=Number(BigInt(point.valueMicro))/1e6;
+      peak=Math.max(peak,value);
+      if(peak>0)maxDrawdown=Math.min(maxDrawdown,(value/peak-1)*100);
+    });
+    const drawdownAvailable=riskPoints.length>=2;
+    $('#history-drawdown').textContent=drawdownAvailable?fmt.formatPct(maxDrawdown):'—';
+    $('#history-drawdown').className=drawdownAvailable&&maxDrawdown<0?'negative':'';
+    $('#history-drawdown-label').textContent=drawdownAvailable?(hasComparableWindow?'Même période que le rendement':'Sur la période affichée'):'Historique insuffisant';
+    renderBenchmarkReturn('#benchmark-btc-return',visibleBtc);
+    renderBenchmarkReturn('#benchmark-eth-return',visibleEth);
+
+    const series=[
+      {points:visible,lineClass:'chart-line',pointClass:'chart-last-point'},
+      {points:visibleBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc'},
+      {points:visibleEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth'}
+    ].filter(item=>item.points.length>0);
+    const allPoints=series.flatMap(item=>item.points);
+    const firstTimestamp=Math.min(...allPoints.map(point=>point.timestamp));
+    const lastTimestamp=Math.max(...allPoints.map(point=>point.timestamp));
+    const width=900,height=270,left=82,right=22,top=18,bottom=37;
+    const plotWidth=width-left-right,plotHeight=height-top-bottom;
+    const xAt=timestamp=>left+(lastTimestamp===firstTimestamp?plotWidth/2:(timestamp-firstTimestamp)/(lastTimestamp-firstTimestamp)*plotWidth);
+    const values=allPoints.map(point=>Number(BigInt(point.valueMicro))/1e6);
+    let min=Math.min(...values),max=Math.max(...values);
+    if(min===max){const pad=Math.max(Math.abs(min)*.005,1);min-=pad;max+=pad;}
+    else {const pad=(max-min)*.12;min-=pad;max+=pad;}
+    const yAt=value=>top+(max-value)/(max-min)*plotHeight;
+    const pathFor=points=>points.map((point,index)=>{
+      const previous=points[index-1];
+      const newSegment=!previous||point.timestamp-previous.timestamp>129600000;
+      return (newSegment?'M':'L')+xAt(point.timestamp).toFixed(2)+' '+yAt(Number(BigInt(point.valueMicro))/1e6).toFixed(2);
+    }).join(' ');
+    const grid=[0,1,2,3].map(index=>{
+      const value=max-(max-min)*index/3;
+      const y=top+plotHeight*index/3;
+      const label=fmt.formatUsdc(String(Math.round(value*1e6)));
+      return '<line x1="'+left+'" y1="'+y+'" x2="'+(width-right)+'" y2="'+y+'" class="chart-grid"/><text x="'+(left-12)+'" y="'+(y+4)+'" class="chart-axis-label" text-anchor="end">'+label+'</text>';
+    }).join('');
+    const tickTimes=[...new Set([0,1,2,3].map(index=>Math.round(firstTimestamp+(lastTimestamp-firstTimestamp)*index/3)))];
+    const dates=tickTimes.map(timestamp=>{
+      const label=new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',timeZone:'UTC'}).format(new Date(timestamp));
+      return '<text x="'+xAt(timestamp)+'" y="'+(height-10)+'" class="chart-axis-label" text-anchor="middle">'+label+'</text>';
+    }).join('');
+    let chart='<defs><linearGradient id="atelier-history-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2962ff" stop-opacity=".22"/><stop offset="100%" stop-color="#2962ff" stop-opacity="0"/></linearGradient></defs>'+grid;
+    const portfolioPath=pathFor(visible);
+    const firstPortfolio=visible[0],lastPortfolio=visible[visible.length-1];
+    const portfolioHasGaps=visible.some((point,index)=>index>0&&point.timestamp-visible[index-1].timestamp>129600000);
+    if(!portfolioHasGaps) {
+      const area=portfolioPath+' L '+xAt(lastPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' L '+xAt(firstPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' Z';
+      chart+='<path d="'+area+'" fill="url(#atelier-history-fill)"/>';
+    }
+    for(const item of series) {
+      const linePath=pathFor(item.points);
+      const latest=item.points[item.points.length-1];
+      chart+='<path d="'+linePath+'" class="'+item.lineClass+'"/>';
+      chart+='<circle cx="'+xAt(latest.timestamp)+'" cy="'+yAt(Number(BigInt(latest.valueMicro))/1e6)+'" r="4" class="'+item.pointClass+'"/>';
+    }
+    svg.innerHTML=chart+dates;
+    svg.setAttribute('aria-label','Comparaison du portefeuille Atlas avec les simulations achat-conservation BTC et ETH, en USDC, aux clôtures journalières UTC.');
+
+    const notices=[];
+    if(historyInfo?.truncated)notices.push('Affichage limité aux 1 000 dernières clôtures journalières.');
+    if(historyInfo?.errors?.length)notices.push('Données historiques manquantes pour '+historyInfo.errors.map(item=>item.symbol).join(', ')+'. Certains jours peuvent être absents.');
+    if(!notices.length)notices.push('La courbe Atlas est reconstruite à partir des transactions et des clôtures Binance Spot UTC.');
+    notices.push('Benchmarks : achat-conservation fictif du capital initial au premier cours de clôture UTC complet commun disponible après création du portefeuille. Le rendement Atlas et les benchmarks sont comparés sur les mêmes clôtures UTC.');
+    notices.push('Une interruption de courbe signale une clôture manquante : aucun point ni rendement n’est interpolé.');
+    if(historyInfo?.updatedAt)notices.push('Dernière réception de données : '+fmt.formatDate(historyInfo.updatedAt)+'.');
+    else notices.push('Aucune nouvelle réception historique confirmée.');
+    if(historyInfo?.checkedAt)notices.push('Dernier contrôle : '+fmt.formatDate(historyInfo.checkedAt)+'.');
+    status.textContent=notices.join(' ');
+    statusLabel.textContent=(historyInfo?.truncated||historyInfo?.errors?.length)?'HISTORIQUE PARTIEL':'CLÔTURES JOURNALIÈRES';
+    $('#history-source-label').textContent=historyInfo?.source||'Binance Spot · UTC';
+  }
+
+  async function refreshPerformanceHistory(force=false) {
+    if(!portfolio)return;
+    if(historyBusy){historyRefreshQueued=true;return;}
+    historyBusy=true;
+    historyError=null;
+    const requestedPortfolio=portfolio;
+    $('#history-status-label').textContent='CHARGEMENT…';
+    try {
+      const loadedHistory=await window.AtlasHistoryData.getDailyHistory(requestedPortfolio,{force});
+      if(portfolio!==requestedPortfolio){historyRefreshQueued=true;return;}
+      historyInfo=loadedHistory;
+      historyPoints=engine.buildDailyPerformance(requestedPortfolio,historyInfo.candlesBySymbol,historyInfo.rangeStart);
+      historyBenchmarks={
+        BTC:engine.buildBenchmarkPerformance(historyPoints,historyInfo.candlesBySymbol,requestedPortfolio.initialCapitalMicro,'BTC'),
+        ETH:engine.buildBenchmarkPerformance(historyPoints,historyInfo.candlesBySymbol,requestedPortfolio.initialCapitalMicro,'ETH')
+      };
+      renderPerformancePanel();
+    } catch(error) {
+      if(portfolio!==requestedPortfolio){historyRefreshQueued=true;return;}
+      console.warn('Atelier : historique de valorisation indisponible.',error);
+      historyError=error.message;
+      historyPoints=[];
+      historyBenchmarks={BTC:[],ETH:[]};
+      historyInfo=null;
+      renderPerformancePanel();
+    } finally {
+      historyBusy=false;
+      if(historyRefreshQueued) {
+        historyRefreshQueued=false;
+        refreshPerformanceHistory();
+      }
+    }
+  }
+
+  function renderTradeAssetOptions(preferred) {
+    const select = $('#trade-asset');
+    const available = markets.length ? markets : window.AtlasMarketData.assets;
+    select.innerHTML = available.map(asset => '<option value="'+fmt.escapeHtml(asset.symbol)+'">'+fmt.escapeHtml(asset.name)+' ('+fmt.escapeHtml(asset.symbol)+')</option>').join('');
+    if(preferred && available.some(asset => asset.symbol===preferred)) select.value=preferred;
+  }
+
+  function openTrade(symbol) {
+    if (!portfolio) return;
+    if (!canTrade()) {
+      setMarketState('error','Les cours ne sont pas suffisamment récents pour simuler une opération. Actualisez les données avant de réessayer.');
+      return;
+    }
+    renderTradeAssetOptions(symbol);
+    tradeSide='buy';
+    tradeInputMode='quote';
+    $('#trade-amount').value='';
+    $('#trade-error').textContent='';
+    updateTradeSide();
+    renderTradePreview();
+    tradeDialog.showModal();
+  }
+
+  function updateTradeSide() {
+    document.querySelectorAll('[data-side]').forEach(button => {
+      const active=button.dataset.side===tradeSide;
+      button.classList.toggle('active',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
+    document.querySelectorAll('[data-input-mode]').forEach(button=>{
+      const active=button.dataset.inputMode===tradeInputMode;
+      button.classList.toggle('active',active);
+      button.setAttribute('aria-pressed',String(active));
+    });
+    const symbol=$('#trade-asset').value;
+    const quoteMode=tradeInputMode==='quote';
+    $('#trade-amount-label').textContent=tradeSide==='buy'
+      ?(quoteMode?'Montant à investir (hors frais)':'Quantité à acheter')
+      :(quoteMode?'Montant brut à vendre (estimé)':'Quantité à vendre');
+    $('#trade-amount-unit').textContent=quoteMode?'USDC':symbol;
+    $('#trade-amount').placeholder=quoteMode?'0.00':'0.00000000';
+    $('#trade-amount').step=quoteMode?'0.000001':'0.00000001';
+    $('#trade-mode-asset').textContent='En '+symbol;
+    $('#trade-balance-label').textContent=tradeSide==='buy'
+      ?'Solde disponible'
+      :(quoteMode?'Valeur vendable estimée':'Quantité disponible');
+    $('#preview-total-label').textContent=tradeSide==='buy'?'Total débité':'Net crédité';
+    $('#preview-gross-label').textContent=tradeSide==='sell'&&quoteMode?'Montant brut obtenu':'Montant brut';
+    const submit=$('#trade-submit');
+    submit.classList.toggle('buy-action',tradeSide==='buy');
+    submit.classList.toggle('sell-action',tradeSide==='sell');
+    submit.textContent=tradeSide==='buy'?'Confirmer l’achat simulé':'Confirmer la vente simulée';
+    const warning='Exécution simulée au dernier prix public reçu. Le spread et le slippage réels ne sont pas modélisés dans cette première version.';
+    const precision=' Les quantités sont limitées à 8 décimales et les montants USDC à 6 décimales.';
+    $('#trade-warning').textContent=warning+(tradeSide==='sell'&&quoteMode?' Le montant saisi sert de cible : la quantité est arrondie à l’inférieur, le montant brut réel peut donc être légèrement inférieur.':'')+precision;
+    const holding=portfolio.assets[symbol];
+    if(tradeSide==='buy') {
+      $('#trade-balance').textContent=fmt.formatUsdc(portfolio.cashMicro);
+    } else if(quoteMode) {
+      const market=marketBySymbol[symbol];
+      if(holding&&market) {
+        const value=engine.notionalMicro(BigInt(holding.quantityUnits),engine.parseUnits(market.price,8));
+        $('#trade-balance').textContent=fmt.formatUsdcPrecise(value.toString());
+      } else $('#trade-balance').textContent='Indisponible';
+    } else {
+      $('#trade-balance').textContent=holding?fmt.formatQty(engine.unitsToString(holding.quantityUnits,8,8),8)+' '+symbol:'0 '+symbol;
+    }
+  }
+
+  function renderTradePreview() {
+    currentPreview=null;
+    const symbol=$('#trade-asset').value;
+    const market=marketBySymbol[symbol];
+    const amount=$('#trade-amount').value;
+    const submit=$('#trade-submit');
+    $('#trade-error').textContent='';
+    if(!market||!amount) {
+      $('#preview-price').textContent=market?fmt.formatPrice(market.price):'—';
+      $('#preview-quantity').textContent='—';
+      $('#preview-gross').textContent='—';
+      $('#preview-fee').textContent='—';
+      $('#preview-total').textContent='—';
+      submit.disabled=true;
+      return;
+    }
+    try {
+      let preview;
+      if(tradeSide==='buy') {
+        preview=tradeInputMode==='quote'
+          ?engine.previewBuy(portfolio,symbol,amount,market.price)
+          :engine.previewBuyByQuantity(portfolio,symbol,amount,market.price);
+      } else {
+        preview=tradeInputMode==='quote'
+          ?engine.previewSellByGross(portfolio,symbol,amount,market.price)
+          :engine.previewSell(portfolio,symbol,amount,market.price);
+      }
+      currentPreview=preview;
+      $('#preview-price').textContent=fmt.formatPrice(market.price);
+      $('#preview-quantity').textContent=fmt.formatQty(engine.unitsToString(preview.quantityUnits,8,8),8)+' '+symbol;
+      $('#preview-gross').textContent=fmt.formatUsdc(preview.grossMicro);
+      $('#preview-fee').textContent=fmt.formatUsdc(preview.feeMicro);
+      $('#preview-total').textContent=fmt.formatUsdc(preview.netMicro);
+      submit.disabled=!canTrade();
+    } catch(error) {
+      $('#preview-price').textContent=fmt.formatPrice(market.price);
+      $('#preview-quantity').textContent='—';
+      $('#preview-gross').textContent='—';
+      $('#preview-fee').textContent='—';
+      $('#preview-total').textContent='—';
+      $('#trade-error').textContent=error.message;
+      submit.disabled=true;
+    }
+  }
+
+  async function refreshMarkets(force=false) {
+    if(marketBusy)return;
+    marketBusy=true;
+    if(!markets.length)setMarketState('loading','Connexion à la source publique Binance Spot…');
+    try {
+      const result=await window.AtlasMarketData.getMarkets({force});
+      markets=result.items;
+      marketsUpdatedAt=result.updatedAt;
+      marketBySymbol=Object.fromEntries(markets.map(item=>[item.symbol,item]));
+      renderMarketList();
+      if(portfolio)renderDashboard();
+      setMarketState('success','Cours de référence reçus depuis Binance Spot · '+fmt.formatDate(marketsUpdatedAt)+'.');
+      if(tradeDialog.open) {updateTradeSide();renderTradePreview();}
+    } catch(error) {
+      console.error('Atelier market data:',error);
+      const hasOld=markets.length>0;
+      setMarketState(hasOld?'error':'error',hasOld?'Actualisation impossible. Derniers cours reçus : '+fmt.formatDate(marketsUpdatedAt)+'. Les nouvelles opérations sont suspendues si les données ont plus de 2 minutes.':error.message+' Aucune transaction ne peut être simulée sans cours vérifiable.');
+      if(!hasOld)renderMarketList();
+      if(portfolio)renderDashboard();
+      if(tradeDialog.open)renderTradePreview();
+    } finally {marketBusy=false;}
+  }
+
+  function exportJson() {
+    if(!portfolio)return;
+    download('atlas-atelier-portefeuille-'+new Date().toISOString().slice(0,10)+'.json',JSON.stringify(portfolio,null,2),'application/json;charset=utf-8');
+  }
+  function csvCell(value) {
+    const text=String(value??'');
+    return '"'+text.replace(/"/g,'""')+'"';
+  }
+  function exportCsv() {
+    if(!portfolio||!portfolio.transactions.length)return;
+    const rows=[['Date','Opération','Actif','Quantité','Prix de référence (USDC)','Montant brut (USDC)','Taux de commission (pb)','Frais (USDC)','Débit/crédit net (USDC)','P&L réalisé (USDC)','Source']];
+    for(const tx of [...portfolio.transactions].reverse()) {
+      rows.push([tx.timestamp,tx.side==='buy'?'Achat':'Vente',tx.symbol,tx.quantity,tx.price,engine.unitsToString(tx.grossMicro,6,6),tx.feeBps===undefined?'':tx.feeBps,engine.unitsToString(tx.feeMicro,6,6),engine.unitsToString(tx.netMicro,6,6),engine.unitsToString(tx.realizedPnlMicro||'0',6,6),fmt.sanitizeCsvText(tx.source||'')]);
+    }
+    const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(';')).join('\r\n');
+    download('atlas-atelier-transactions-'+new Date().toISOString().slice(0,10)+'.csv',csv,'text/csv;charset=utf-8');
+  }
+
+  function exportTrackRecordCsv() {
+    if(!historyPoints.length)return;
+    const portfolioByTime=new Map(historyPoints.map(point=>[point.timestamp,point.valueMicro]));
+    const btcByTime=new Map((historyBenchmarks.BTC?.points||[]).map(point=>[point.timestamp,point.valueMicro]));
+    const ethByTime=new Map((historyBenchmarks.ETH?.points||[]).map(point=>[point.timestamp,point.valueMicro]));
+    const timestamps=[...new Set([...portfolioByTime.keys(),...btcByTime.keys(),...ethByTime.keys()])].sort((a,b)=>a-b);
+    const rows=[[
+      'Date UTC',
+      'Portefeuille Atlas (USDC)',
+      'Benchmark BTC · achat-conservation (USDC)',
+      'Benchmark ETH · achat-conservation (USDC)',
+      'Drawdown portefeuille (%)'
+    ]];
+    let peak=null;
+    for(const timestamp of timestamps) {
+      const portfolioValue=portfolioByTime.get(timestamp);
+      let drawdown='';
+      if(portfolioValue!==undefined) {
+        const value=BigInt(portfolioValue);
+        peak=peak===null||value>peak?value:peak;
+        drawdown=peak>0n?((Number(value)/Number(peak)-1)*100).toFixed(4):'';
+      }
+      rows.push([
+        new Date(timestamp).toISOString(),
+        portfolioValue===undefined?'':engine.unitsToString(portfolioValue,6,6),
+        btcByTime.has(timestamp)?engine.unitsToString(btcByTime.get(timestamp),6,6):'',
+        ethByTime.has(timestamp)?engine.unitsToString(ethByTime.get(timestamp),6,6):'',
+        drawdown
+      ]);
+    }
+    const csv='\uFEFF'+rows.map(row=>row.map(csvCell).join(';')).join('\r\n');
+    download('atlas-atelier-track-record-'+new Date().toISOString().slice(0,10)+'.csv',csv,'text/csv;charset=utf-8');
+  }
+
+  function openConfirm(title,message,callback) {
+    $('#confirm-title').textContent=title;
+    $('#confirm-text').textContent=message;
+    confirmDialog.callback=callback;
+    confirmDialog.showModal();
+  }
+  confirmDialog.addEventListener('close',()=>{
+    if(confirmDialog.returnValue==='confirm'&&typeof confirmDialog.callback==='function')confirmDialog.callback();
+    confirmDialog.callback=null;
+  });
+
+  // Initial setup / onboarding
+  $('#setup-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(store.getLoadIssue()) {
+      $('#setup-error').textContent='Les anciennes données doivent d’abord être récupérées ou supprimées explicitement.';
+      return;
+    }
+    $('#setup-error').textContent='';
+    try {
+      const created=engine.createPortfolio($('#initial-capital').value);
+      await save(created);
+      portfolio=created;
+      renderMode();
+      refreshPerformanceHistory();
+      setMarketState(markets.length?'success':'loading',markets.length?'Portefeuille créé et sauvegardé dans votre compte. Les cours de référence sont disponibles.':'Portefeuille créé et sauvegardé dans votre compte. En attente des cours de référence.');
+    } catch(error) {
+      alert(error.message);
+    }
+  });
+  document.querySelectorAll('[data-capital]').forEach(button=>button.addEventListener('click',()=>{
+    $('#initial-capital').value=button.dataset.capital;
+    document.querySelectorAll('[data-capital]').forEach(item=>item.classList.toggle('selected',item===button));
+  }));
+  $('#initial-capital').addEventListener('input',()=>{
+    document.querySelectorAll('[data-capital]').forEach(item=>item.classList.toggle('selected',item.dataset.capital===$('#initial-capital').value));
+  });
+
+  // Trade ticket
+  $('#trade-open').addEventListener('click',()=>openTrade());
+  $('#first-trade').addEventListener('click',()=>openTrade());
+  $('#market-list').addEventListener('click',event=>{
+    const button=event.target.closest('[data-market-buy]');
+    if(button)openTrade(button.dataset.marketBuy);
+  });
+  $('#holdings-body').addEventListener('click',event=>{
+    const detailsButton=event.target.closest('[data-holding-details]');
+    if(detailsButton){expandedHoldingSymbol=expandedHoldingSymbol===detailsButton.dataset.holdingDetails?null:detailsButton.dataset.holdingDetails;if(currentValuation)renderHoldings(currentValuation);return;}
+    const button=event.target.closest('[data-holding-sell]');
+    if(button){openTrade(button.dataset.holdingSell);tradeSide='sell';tradeInputMode='asset';updateTradeSide();$('#trade-amount').value='';renderTradePreview();}
+  });
+  document.querySelectorAll('[data-side]').forEach(button=>button.addEventListener('click',()=>{
+    tradeSide=button.dataset.side;
+    tradeInputMode=tradeSide==='buy'?'quote':'asset';
+    $('#trade-amount').value='';
+    updateTradeSide();
+    renderTradePreview();
+  }));
+  $('#trade-asset').addEventListener('change',()=>{updateTradeSide();renderTradePreview();});
+  document.querySelectorAll('[data-input-mode]').forEach(button=>button.addEventListener('click',()=>{
+    tradeInputMode=button.dataset.inputMode;
+    $('#trade-amount').value='';
+    updateTradeSide();
+    renderTradePreview();
+    $('#trade-amount').focus();
+  }));
+  $('#trade-amount').addEventListener('input',renderTradePreview);
+  $('#trade-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(!currentPreview||!canTrade())return;
+    try {
+      const result=engine.applyTrade(portfolio,currentPreview,{source:'Binance Spot'});
+      await save(result.portfolio);
+      portfolio=result.portfolio;
+      tradeDialog.close();
+      renderDashboard();
+      refreshPerformanceHistory();
+      setMarketState('success',(tradeSide==='buy'?'Achat':'Vente')+' simulé(e) enregistré(e) et synchronisé(e) avec votre compte.');
+    } catch(error) {
+      $('#trade-error').textContent=error.message;
+    }
+  });
+  $('#trade-close').addEventListener('click',()=>tradeDialog.close());
+
+  // Settings
+  $('#settings-open').addEventListener('click',()=>{
+    $('#fee-rate').value=(portfolio.feeBps/100).toFixed(2);
+    settingsDialog.showModal();
+  });
+  $('#settings-close').addEventListener('click',()=>settingsDialog.close());
+  $('#settings-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    try {
+      const updated=engine.setFeeBps(portfolio,$('#fee-rate').value);
+      await save(updated);
+      portfolio=updated;
+      settingsDialog.close();renderDashboard();
+      setMarketState('success','Paramètres enregistrés. La nouvelle commission s’appliquera aux prochaines opérations.');
+    } catch(error) {alert(error.message);}
+  });
+
+  // Backup, restore and reset
+  $('#history-filter-asset').addEventListener('change',event=>{historyFilterSymbol=event.target.value;historyVisibleCount=50;renderHistory();});
+  $('#history-filter-side').addEventListener('change',event=>{historyFilterSide=event.target.value;historyVisibleCount=50;renderHistory();});
+  $('#history-load-more').addEventListener('click',()=>{historyVisibleCount+=50;renderHistory();});
+  $('#export-json').addEventListener('click',exportJson);
+  $('#export-csv').addEventListener('click',exportCsv);
+  $('#export-track-record').addEventListener('click',exportTrackRecordCsv);
+  $('#import-json').addEventListener('click',()=>$('#import-file').click());
+  $('#setup-import-json').addEventListener('click',()=>$('#import-file').click());
+  $('#discard-corrupt-storage').addEventListener('click',()=>openConfirm(
+    'Supprimer les données illisibles ?',
+    'Les données locales illisibles seront supprimées. Cette action ne peut pas les réparer. Vérifiez d’abord que vous disposez d’une sauvegarde.',
+    async()=>{
+      try {
+        await window.AtlasCloudPortfolioStore.remove();
+        store.clear();portfolio=null;renderMode();
+        setMarketState(markets.length?'success':'loading','Les données illisibles ont été supprimées. Vous pouvez créer un nouveau portefeuille.');
+      } catch(error) { alert(error.message); }
+    }
+  ));
+  $('#import-file').addEventListener('change',async event=>{
+    const file=event.target.files?.[0];
+    if(!file)return;
+    try {
+      if(Number.isFinite(file.size)&&file.size>5_000_000)throw new Error('Le fichier de sauvegarde est trop volumineux ou invalide.');
+      const imported=store.parseBackup(await file.text());
+      openConfirm('Remplacer le portefeuille actuel ?', 'La sauvegarde importée remplacera le portefeuille et son historique actuels sur votre compte Atelier.',async()=>{
+        try {
+          await save(imported);portfolio=imported;renderMode();refreshPerformanceHistory();
+          setMarketState('success','Sauvegarde importée et synchronisée avec votre compte Atelier.');
+        } catch(error) { alert(error.message); }
+      });
+    } catch(error) {alert(error.message);}
+    finally {event.target.value='';}
+  });
+  $('#reset-portfolio').addEventListener('click',()=>openConfirm('Réinitialiser le portefeuille ?', 'Cette action supprimera le portefeuille, ses positions et tout son historique dans votre compte Atelier. Pensez à exporter une sauvegarde avant de continuer.',async()=>{
+    try {
+      await window.AtlasCloudPortfolioStore.remove();
+      portfolio=null;historyInfo=null;historyPoints=[];historyBenchmarks={BTC:[],ETH:[]};historyError=null;
+      renderMode();$('#initial-capital').value='10000';
+      setMarketState(markets.length?'success':'loading','Portefeuille réinitialisé dans votre compte. Vous pouvez en créer un nouveau.');
+    } catch(error) { alert(error.message); }
+  }));
+  $('#refresh-prices').addEventListener('click',()=>refreshMarkets(true));
+  $('#refresh-history').addEventListener('click',()=>refreshPerformanceHistory(true));
+  document.querySelectorAll('[data-history-range]').forEach(button=>button.addEventListener('click',()=>{
+    historyRange=button.dataset.historyRange;
+    renderPerformancePanel();
+  }));
+
+  // First render and public market data refresh. No price is fabricated when the source is unavailable.
+  renderMode();
+  refreshMarkets(true);
+  if(portfolio)refreshPerformanceHistory();
+  window.setInterval(()=>refreshMarkets(true),window.AtlasMarketData.refreshInterval);
+  window.setInterval(()=>{if(portfolio)refreshPerformanceHistory();},60*60*1000);
+})();

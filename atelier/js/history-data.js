@@ -1,0 +1,219 @@
+(() => {
+  'use strict';
+  const BASE='https://data-api.binance.vision/api/v3';
+  const DAY=86400000;
+  const MAX_DAYS=1000;
+  const CACHE_KEY='atlas-atelier-history-v1';
+  const TIMEOUT_MS=12000;
+  const RETRY_AFTER_ERROR_MS=5*60*1000;
+  const SUCCESS_RECHECK_MS=6*60*60*1000;
+
+  function readRetryAfterMs(response) {
+    let header='';
+    try { header=response.headers?.get?.('Retry-After')||''; } catch {}
+    const value=String(header).trim();
+    if(!value)return null;
+    const seconds=Number(value);
+    if(Number.isFinite(seconds)&&seconds>=0)return Math.ceil(seconds*1000);
+    const date=Date.parse(value);
+    return Number.isFinite(date)?Math.max(0,date-Date.now()):null;
+  }
+
+  async function request(url) {
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);
+    try {
+      const response=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',signal:controller.signal,headers:{'Accept':'application/json'}});
+      if(!response.ok) {
+        const message=response.status===429
+          ?'La source historique limite temporairement les requêtes.'
+          :response.status===418
+            ?'Binance a temporairement bloqué les requêtes historiques depuis cette adresse IP.'
+            :'La source historique a répondu avec une erreur ('+response.status+').';
+        const error=new Error(message);
+        error.status=response.status;
+        if(response.status===418||response.status===429)error.retryAfterMs=readRetryAfterMs(response);
+        throw error;
+      }
+      const payload=await response.json();
+      if(!Array.isArray(payload))throw new Error('Format de données historiques inattendu.');
+      return payload;
+    } catch(error) {
+      if(error.name==='AbortError')throw new Error('Le téléchargement de l’historique a dépassé le délai autorisé.');
+      throw error;
+    } finally {clearTimeout(timeout);}
+  }
+
+  function emptyCache(portfolio) {
+    return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,checkedWithErrors:false,lastSuccessAt:null,retryAfterAt:null,rateLimitCount:0,lastErrors:[],candles:{}};
+  }
+
+  function readCache(portfolio) {
+    try {
+      const raw=localStorage.getItem(CACHE_KEY);
+      if(!raw)return emptyCache(portfolio);
+      const data=JSON.parse(raw);
+      if(!data||data.version!==1||data.createdAt!==portfolio.createdAt||!data.candles||typeof data.candles!=='object'||Array.isArray(data.candles))return emptyCache(portfolio);
+      const now=Date.now();
+      const candles={};
+      for(const asset of window.AtlasMarketData.assets) {
+        const rows=Array.isArray(data.candles[asset.symbol])?data.candles[asset.symbol]:[];
+        const byTime=new Map();
+        for(const row of rows) {
+          if(!Array.isArray(row)||row.length!==2)continue;
+          const timestamp=Number(row[0]);
+          const price=String(row[1]);
+          if(!Number.isSafeInteger(timestamp)||timestamp<=0||timestamp>now-1||!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)continue;
+          byTime.set(timestamp,[timestamp,price]);
+        }
+        const clean=[...byTime.values()].sort((a,b)=>a[0]-b[0]).slice(-MAX_DAYS);
+        if(clean.length)candles[asset.symbol]=clean;
+      }
+      const checkedDay=Number.isSafeInteger(data.checkedDay)&&data.checkedDay>=0&&data.checkedDay<=now?data.checkedDay:0;
+      const rawCheckedAt=Number(data.checkedAt);
+      const checkedAt=Number.isFinite(rawCheckedAt)&&rawCheckedAt>=0&&rawCheckedAt<=now?rawCheckedAt:0;
+      const lastTime=typeof data.lastSuccessAt==='string'?Date.parse(data.lastSuccessAt):NaN;
+      const lastSuccessAt=Number.isFinite(lastTime)&&lastTime<=now?new Date(lastTime).toISOString():null;
+      const retryTime=typeof data.retryAfterAt==='string'?Date.parse(data.retryAfterAt):NaN;
+      const retryAfterAt=Number.isFinite(retryTime)&&retryTime>now?new Date(retryTime).toISOString():null;
+      const rateLimitCount=Number.isSafeInteger(data.rateLimitCount)&&data.rateLimitCount>=0&&data.rateLimitCount<=32?data.rateLimitCount:0;
+      const lastErrors=Array.isArray(data.lastErrors)?data.lastErrors.filter(item=>item&&typeof item.symbol==='string'&&item.symbol.length<=16&&typeof item.message==='string').slice(0,20).map(item=>({
+        symbol:item.symbol,
+        message:item.message.slice(0,300),
+        status:Number.isInteger(item.status)&&item.status>=100&&item.status<=599?item.status:null
+      })):[];
+      return {version:1,createdAt:portfolio.createdAt,checkedDay,checkedAt,checkedWithErrors:data.checkedWithErrors===true,lastSuccessAt,retryAfterAt,rateLimitCount,lastErrors,candles};
+    } catch { return emptyCache(portfolio); }
+  }
+
+  function writeCache(cache) {
+    try { localStorage.setItem(CACHE_KEY,JSON.stringify(cache)); return true; }
+    catch(error) { console.warn('Atelier : cache historique non enregistré.',error); return false; }
+  }
+
+  async function fetchAssetHistory(asset,startTime,now) {
+    const url=BASE+'/klines?symbol='+encodeURIComponent(asset.pair)+'&interval=1d&startTime='+Math.floor(startTime)+'&endTime='+Math.floor(now)+'&limit='+MAX_DAYS;
+    const rows=await request(url);
+    return rows.filter(row=>Array.isArray(row)&&row.length>=7)
+      .map(row=>[Number(row[6]),String(row[4])])
+      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(row[1])&&Number(row[1])>0);
+  }
+
+  async function getDailyHistory(portfolio,{force=false}={}) {
+    // BTC and ETH are always loaded as buy-and-hold benchmarks, even when not held in the portfolio.
+    const symbols=[...new Set([...portfolio.transactions.map(tx=>tx.symbol),'BTC','ETH'])];
+    const allAssets=window.AtlasMarketData.assets;
+    const assetBySymbol=Object.fromEntries(allAssets.map(asset=>[asset.symbol,asset]));
+    const unknown=symbols.filter(symbol=>!assetBySymbol[symbol]);
+    if(unknown.length)throw new Error('Historique indisponible pour les actifs suivants : '+unknown.join(', ')+'.');
+
+    const now=Date.now();
+    const todayStart=Math.floor(now/DAY)*DAY;
+    const createdAt=Date.parse(portfolio.createdAt);
+    if(!Number.isFinite(createdAt))throw new Error('La date de création du portefeuille est invalide.');
+    // The current UTC candle is incomplete and filtered below; start 1,000 full UTC days back.
+    const maxStart=todayStart-MAX_DAYS*DAY;
+    const rangeStart=Math.max(Math.floor(createdAt/DAY)*DAY,maxStart);
+    const truncated=createdAt<rangeStart;
+    const cache=readCache(portfolio);
+    const elapsedSinceCheck=now-Number(cache.checkedAt||0);
+    const retryRemaining=cache.retryAfterAt?Math.max(0,Date.parse(cache.retryAfterAt)-now):0;
+    const retryDue=cache.checkedWithErrors===true
+      ?(elapsedSinceCheck<0||elapsedSinceCheck>=Math.max(RETRY_AFTER_ERROR_MS,retryRemaining))
+      :(elapsedSinceCheck<0||elapsedSinceCheck>=SUCCESS_RECHECK_MS);
+    const sharedRateLimit=window.AtlasBinanceRateLimit?.getState?.();
+    const sharedRetryAt=Number.isSafeInteger(sharedRateLimit?.retryAt)?sharedRateLimit.retryAt:0;
+    const cachedRetryAt=cache.retryAfterAt?Date.parse(cache.retryAfterAt):0;
+    const rateLimitCooldownUntil=Math.max(Number.isFinite(cachedRetryAt)?cachedRetryAt:0,sharedRetryAt);
+    const rateLimitCooldownActive=rateLimitCooldownUntil>now;
+    const shouldCheckToday=!rateLimitCooldownActive&&(force||Number(cache.checkedDay)!==todayStart||retryDue);
+    const errors=[];
+    const results={};
+    let attemptedRefresh=false;
+
+    const updates=await Promise.all(symbols.map(async symbol=>{
+      const asset=assetBySymbol[symbol];
+      const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isFinite(Number(row[0]))&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))):[];
+      let merged=existing.filter(row=>Number(row[0])>=rangeStart&&Number(row[0])<=now-1);
+      const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
+      const start=lastClose?lastClose+1:rangeStart;
+      if(!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
+        attemptedRefresh=true;
+        try {
+          const fresh=await fetchAssetHistory(asset,start,now);
+          const byTime=new Map(merged.map(row=>[Number(row[0]),row]));
+          fresh.forEach(row=>byTime.set(Number(row[0]),row));
+          merged=[...byTime.values()].sort((a,b)=>Number(a[0])-Number(b[0])).slice(-MAX_DAYS);
+          if(fresh.length)cache.lastSuccessAt=new Date().toISOString();
+        } catch(error) {
+          errors.push({symbol,message:error.message,status:Number.isInteger(error.status)?error.status:null,retryAfterMs:Number.isFinite(error.retryAfterMs)?error.retryAfterMs:null});
+        }
+      }
+      return [symbol,merged];
+    }));
+    updates.forEach(([symbol,rows])=>{
+      results[symbol]=rows;
+      if(rows.length)cache.candles[symbol]=rows;
+    });
+    cache.version=1;
+    cache.createdAt=portfolio.createdAt;
+    // Reuse the last real check time and keep its failure visible while cached rows are served.
+    if(!attemptedRefresh&&cache.checkedWithErrors) {
+      if(cache.lastErrors.length)errors.push(...cache.lastErrors);
+      else errors.push({symbol:'historique',message:'La dernière actualisation historique a échoué. Les données en cache sont conservées ; une nouvelle tentative sera effectuée dès que possible.'});
+    }
+
+    const missing=symbols.filter(symbol=>!results[symbol]?.length);
+    if(missing.length&&now-createdAt>DAY) {
+      for(const symbol of missing) {
+        if(!errors.some(error=>error.symbol===symbol))errors.push({symbol,message:'Aucune clôture journalière complète n’a été reçue pour cet actif.'});
+      }
+    }
+    if(attemptedRefresh) {
+      cache.checkedDay=todayStart;
+      cache.checkedAt=now;
+      cache.checkedWithErrors=errors.length>0;
+      cache.lastErrors=errors.map(error=>({
+        symbol:String(error.symbol||'historique').slice(0,16),
+        message:String(error.message||'Échec de récupération historique.').slice(0,300),
+        status:Number.isInteger(error.status)?error.status:null
+      })).slice(0,20);
+      const rateLimitErrors=errors.filter(error=>error.status===418||error.status===429);
+      if(rateLimitErrors.length) {
+        const minimum=rateLimitErrors.some(error=>error.status===418)?120000:60000;
+        const backoff=Math.min(minimum*(2**Math.min(cache.rateLimitCount,5)),30*60*1000);
+        const retryAfterValues=rateLimitErrors.map(error=>error.retryAfterMs).filter(value=>typeof value==='number'&&Number.isFinite(value)&&value>=0);
+        const retryAfter=retryAfterValues.length?Math.max(...retryAfterValues):null;
+        cache.rateLimitCount=Math.min((cache.rateLimitCount||0)+1,32);
+        const rateLimitError={status:rateLimitErrors.some(error=>error.status===418)?418:429,retryAfterMs:retryAfter};
+        const sharedState=window.AtlasBinanceRateLimit?.record?.(rateLimitError);
+        const sharedRetryAt=Number.isSafeInteger(sharedState?.retryAt)?sharedState.retryAt:0;
+        cache.retryAfterAt=new Date(Math.max(now+Math.max(RETRY_AFTER_ERROR_MS,minimum,backoff,retryAfter??0),sharedRetryAt)).toISOString();
+      } else {
+        cache.retryAfterAt=null;
+        cache.rateLimitCount=0;
+        if(attemptedRefresh)window.AtlasBinanceRateLimit?.onSuccess?.();
+      }
+      if(!errors.length)cache.lastErrors=[];
+    }
+    if(cache.lastSuccessAt===undefined)cache.lastSuccessAt=null;
+    writeCache(cache);
+
+    if(missing.length&&!Object.values(results).some(rows=>rows.length)&&now-createdAt>DAY) {
+      throw new Error(errors.map(e=>e.symbol+': '+e.message).join(' · ')||'Aucune clôture journalière disponible pour ce portefeuille.');
+    }
+    return {
+      candlesBySymbol:results,
+      symbols,
+      rangeStart,
+      truncated,
+      errors,
+      // updatedAt is the last successful market-data fetch; checkedAt is only the latest check.
+      updatedAt:cache.lastSuccessAt,
+      checkedAt:cache.checkedAt?new Date(cache.checkedAt).toISOString():null,
+      source:'Binance Spot · clôtures journalières UTC'
+    };
+  }
+
+  window.AtlasHistoryData={getDailyHistory,source:'Binance Spot · clôtures journalières UTC',maxDays:MAX_DAYS};
+})();
