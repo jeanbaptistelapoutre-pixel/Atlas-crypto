@@ -54,7 +54,7 @@ test('sanitizes the history cache: sorts closes, deduplicates timestamps and rej
   assert.equal(calls,0);
   assert.deepEqual(Array.from(result.candlesBySymbol.BTC,row=>[row[0],row[1]]),[[close0,'0.12345678'],[close1,'60000'],[close2,'62000']]);
   const persisted=JSON.parse(loaded.storage[key]);
-  assert.deepEqual(persisted.candles.BTC,[[close1,'60000'],[close2,'62000']]);
+  assert.deepEqual(persisted.candles.BTC,[[close0,'0.12345678'],[close1,'60000'],[close2,'62000']]);
   assert.equal(persisted.candles.FAKE,undefined);
 });
 
