@@ -122,7 +122,7 @@ test('honours Retry-After for historical 429 responses and does not let force by
   });
   const failed=await first.api.getDailyHistory(portfolio(createdAt),{force:true});
   assert.equal(calls,1,'stop after the first rate-limit response');
-  assert.equal(failed.errors.length,2);
+  assert.equal(failed.errors.length,1,'only BTC was requested and returned HTTP 429; ETH remains served from cache');
   const afterFailure=JSON.parse(first.storage[key]);
   assert.equal(afterFailure.checkedWithErrors,true);
   assert.equal(afterFailure.retryAfterAt,new Date(now+600000).toISOString());
@@ -136,7 +136,7 @@ test('honours Retry-After for historical 429 responses and does not let force by
   });
   const cached=await duringCooldown.api.getDailyHistory(portfolio(createdAt),{force:true});
   assert.equal(calls,1,'forced refresh must not bypass the Retry-After deadline');
-  assert.equal(cached.errors.length,2,'the failed refresh remains visible during the cooldown');
+  assert.equal(cached.errors.length,1,'the failed BTC refresh remains visible while ETH is served from cache');
   assert.equal(cached.checkedAt,new Date(now-5*60*1000).toISOString());
 
   now+=5*60*1000+1;
