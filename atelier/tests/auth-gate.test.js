@@ -42,7 +42,7 @@ function loadAuthGate() {
   let reloadCount=0;
   const assignedUsers=[];
   const window={
-    ATLAS_SUPABASE_CONFIG:{url:'https://example.supabase.co',publishableKey:'test-key'},
+    ATLAS_SUPABASE_CONFIG_READY:Promise.resolve({url:'https://example.supabase.co',publishableKey:'sb_publishable_test_key'}),
     supabase:{createClient(){return client;}},
     AtlasPortfolioStore:{setUser(id){assignedUsers.push(id);},load(){return null;}},
     AtlasCloudPortfolioStore:{async initialize(_client,id){initCalls.push(id);return {portfolio:null};}},
@@ -56,6 +56,7 @@ function loadAuthGate() {
 }
 
 async function waitForInitialApp() {
+  await new Promise(resolve=>setImmediate(resolve));
   await new Promise(resolve=>setImmediate(resolve));
   await new Promise(resolve=>setImmediate(resolve));
 }
