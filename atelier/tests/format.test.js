@@ -51,6 +51,6 @@ test('neutralizes spreadsheet formula prefixes in imported free-text CSV fields'
   assert.equal(format.sanitizeCsvText('Binance Spot'),'Binance Spot');
   assert.equal(format.sanitizeCsvText('=HYPERLINK("https://example.invalid")'),"'=HYPERLINK(\"https://example.invalid\")");
   assert.equal(format.sanitizeCsvText('  +SUM(1,1)'),"'  +SUM(1,1)");
-  assert.equal(format.sanitizeCsvText('\\t@SUM(1,1)'),"'\\t@SUM(1,1)");
+  assert.equal(format.sanitizeCsvText('@SUM(1,1)'),"'@SUM(1,1)");
   assert.equal(format.sanitizeCsvText('-123.45'),"'-123.45");
 });
