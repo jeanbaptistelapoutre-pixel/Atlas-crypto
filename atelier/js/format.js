@@ -30,6 +30,10 @@
     if(n===null)return '—';
     return price.format(n) + ' USDC';
   };
+  const formatChangeClass = (value) => {
+    const n=asNumber(value);
+    return n===null||n===0?'':n>0?'positive':'negative';
+  };
   const formatPct = (value) => {
     const n = asNumber(value);
     return n===null?'—':(n>0?'+':'')+pct.format(n)+' %';
@@ -39,5 +43,5 @@
     return Number.isNaN(date.getTime()) ? '—' : new Intl.DateTimeFormat('fr-FR',{dateStyle:'short',timeStyle:'short'}).format(date);
   };
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
-  window.AtlasFormat = {formatMoney,formatUsdc,formatUsdcPrecise,formatQty,formatPrice,formatPct,formatDate,escapeHtml};
+  window.AtlasFormat = {formatMoney,formatUsdc,formatUsdcPrecise,formatQty,formatPrice,formatPct,formatChangeClass,formatDate,escapeHtml};
 })();

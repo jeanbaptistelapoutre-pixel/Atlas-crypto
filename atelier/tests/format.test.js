@@ -32,3 +32,15 @@ test('formats USDC with its internal six-decimal precision when requested',()=>{
   assert.equal(format.formatUsdcPrecise('123456789'),'123,456789 USDC');
   assert.equal(format.formatUsdcPrecise('1000000'),'1,00 USDC');
 });
+
+
+test('does not assign a positive or negative colour to an unknown or flat daily change',()=>{
+  const format=loadFormat();
+  assert.equal(format.formatChangeClass(null),'');
+  assert.equal(format.formatChangeClass(undefined),'');
+  assert.equal(format.formatChangeClass(''),'');
+  assert.equal(format.formatChangeClass('not-a-number'),'');
+  assert.equal(format.formatChangeClass(0),'');
+  assert.equal(format.formatChangeClass('1.25'),'positive');
+  assert.equal(format.formatChangeClass('-0.01'),'negative');
+});

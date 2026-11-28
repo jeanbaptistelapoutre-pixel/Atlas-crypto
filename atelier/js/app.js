@@ -85,7 +85,7 @@
       return;
     }
     target.innerHTML = markets.map(item => {
-      const changeClass = item.change24h >= 0 ? 'positive' : 'negative';
+      const changeClass = fmt.formatChangeClass(item.change24h);
       return '<div class="market-row"><div class="market-asset"><span class="asset-icon">'+fmt.escapeHtml(item.mark)+'</span><div><strong>'+fmt.escapeHtml(item.name)+'</strong><small>'+fmt.escapeHtml(item.symbol)+'/USDC</small></div></div><span class="market-price">'+fmt.formatPrice(item.price)+'</span><span class="market-change '+changeClass+'">'+fmt.formatPct(item.change24h)+'</span><button class="text-button market-buy" type="button" data-market-buy="'+fmt.escapeHtml(item.symbol)+'">Acheter</button></div>';
     }).join('');
   }
@@ -242,12 +242,14 @@
     const status=$('#history-status');
     const svg=$('#performance-chart');
     const visible=visibleHistoryPoints();
+    const visibleDaily=visible.filter(point=>point.kind==='daily-close');
+    const hasDailyClose=visibleDaily.length>0;
     const visibleBtc=visibleBenchmarkPoints(historyBenchmarks.BTC?.points||[]);
     const visibleEth=visibleBenchmarkPoints(historyBenchmarks.ETH?.points||[]);
-    panel.hidden=visible.length===0;
-    empty.hidden=visible.length>0;
-    $('#export-track-record').disabled=historyPoints.length===0;
-    const legendAvailability={portfolio:visible.length>0,btc:visibleBtc.length>0,eth:visibleEth.length>0};
+    panel.hidden=!hasDailyClose;
+    empty.hidden=hasDailyClose;
+    $('#export-track-record').disabled=!historyPoints.some(point=>point.kind==='daily-close');
+    const legendAvailability={portfolio:hasDailyClose,btc:visibleBtc.length>0,eth:visibleEth.length>0};
     document.querySelectorAll('[data-legend-series]').forEach(item=>{
       item.hidden=!legendAvailability[item.dataset.legendSeries];
     });
@@ -256,17 +258,29 @@
       button.classList.toggle('active',active);
       button.setAttribute('aria-pressed',String(active));
     });
-    if(!visible.length) {
+    if(!hasDailyClose) {
       $('#history-points').textContent='0';
+      $('#history-return').textContent='—';
+      $('#history-return').className='';
+      $('#history-range-label').textContent='En attente de clôtures journalières';
+      $('#history-drawdown').textContent='—';
+      $('#history-drawdown').className='';
+      $('#history-drawdown-label').textContent='Indisponible';
       $('#benchmark-btc-return').textContent='—';
       $('#benchmark-eth-return').textContent='—';
-      if(historyError) {
+      $('#benchmark-btc-return-detail').textContent='Historique comparable insuffisant';
+      $('#benchmark-eth-return-detail').textContent='Historique comparable insuffisant';
+      svg.innerHTML='';
+      const issue=historyError||(historyInfo?.errors?.length
+        ?'La dernière récupération historique est incomplète : '+historyInfo.errors.map(item=>item.symbol+' ('+item.message+')').join(' · ')
+        :null);
+      if(issue) {
         empty.querySelector('strong').textContent='Historique temporairement indisponible.';
-        empty.querySelector('p').textContent=historyError+' Vos transactions restent enregistrées ; vous pourrez réessayer plus tard.';
+        empty.querySelector('p').textContent=issue+' Vos transactions restent enregistrées ; les données en cache sont conservées et une nouvelle tentative sera effectuée selon le délai de la source.';
         statusLabel.textContent='SOURCE INDISPONIBLE';
       } else {
         empty.querySelector('strong').textContent='Votre historique se construit.';
-        empty.querySelector('p').textContent='La première valorisation apparaîtra lorsque des clôtures journalières complètes seront disponibles. Les montants seront reconstruits à partir de vos transactions et des prix historiques Binance, en UTC.';
+        empty.querySelector('p').textContent='Une valeur de départ seule ne constitue pas encore un historique de performance. La première courbe apparaîtra après réception de clôtures journalières complètes pour les actifs détenus.';
         statusLabel.textContent='EN ATTENTE';
       }
       return;
@@ -713,6 +727,7 @@
     const file=event.target.files?.[0];
     if(!file)return;
     try {
+      if(Number.isFinite(file.size)&&file.size>5_000_000)throw new Error('Le fichier de sauvegarde est trop volumineux ou invalide.');
       const imported=store.parseBackup(await file.text());
       openConfirm('Remplacer le portefeuille actuel ?', 'La sauvegarde importée remplacera le portefeuille et son historique actuels dans ce navigateur.',()=>{
         try {save(imported);portfolio=imported;renderMode();refreshPerformanceHistory();setMarketState('success','Sauvegarde importée et enregistrée dans ce navigateur.');}

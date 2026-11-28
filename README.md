@@ -1,20 +1,54 @@
-# Atlas Crypto — Encyclopédie pédagogique en évolution
+# Atlas Crypto — encyclopédie pédagogique en évolution
 
-Site statique gratuit consacré à la monnaie, Bitcoin, la blockchain, la finance décentralisée, les marchés, le trading et la sécurité.
+Atlas Crypto est une ressource francophone gratuite consacrée à la monnaie, Bitcoin, la blockchain, l’écosystème crypto, les marchés, le trading et la sécurité. Son principe éditorial : expliquer les mécanismes, distinguer les faits des hypothèses et rendre les limites visibles. Le site ne fournit pas de conseil en investissement.
+
+## Contenu de l’encyclopédie
+
+- 25 chapitres répartis en 5 grandes parties, avec recherche et filtres.
+- 7 cours approfondis disponibles : chapitres **1, 2, 3, 5, 6, 11 et 12**.
+- Les 18 autres chapitres sont des synthèses introductives à enrichir progressivement.
+- Les cours approfondis comprennent, selon le sujet, des objectifs pédagogiques, un plan de lecture, des explications progressives, des schémas, des exemples, des interactions, un glossaire, des quiz et des sources.
+- `laboratoire-bitcoin.html` propose des démonstrations pédagogiques autour des transactions UTXO, des empreintes, des arbres de Merkle et de la preuve de travail.
+
+## Atelier Atlas — portefeuille virtuel Spot
+
+L’Atelier est un espace séparé sous `atelier/`, accessible depuis la navigation du site. La première version fonctionnelle est le portefeuille virtuel Spot :
+
+- capital fictif en USDC, positions longues uniquement, sans levier ni connexion à un wallet ;
+- achats et ventes simulés avec frais pédagogiques, aperçu et contrôles comptables ;
+- journal des transactions, positions, P&L réalisé et latent ;
+- stockage local au navigateur, avec export/import JSON et export CSV ;
+- cours indicatifs et historique journalier provenant de Binance Spot ;
+- courbe de valorisation reconstruite à partir des transactions, avec benchmarks BTC/ETH sur les clôtures UTC communes.
+
+Les données de marché ne sont pas un prix d’exécution garanti. Le MVP n’émule ni la profondeur complète du carnet, ni le spread réel, ni le slippage. Les benchmarks représentent des simulations achat-conservation, pas une promesse ni une recommandation de performance.
+
+**État du développement :** l’Atelier est développé isolément sur `feature/atelier-mvp` et vérifié sur une Preview Vercel. Il n’est pas activé en production tant que la branche n’a pas été explicitement validée et fusionnée dans `main`.
 
 ## Architecture
-- 25 sujets répartis en 5 grandes parties, avec recherche et filtres.
-- `data.js` contient les titres et synthèses des 25 fiches.
-- `lessons.js` contient les cours approfondis développés progressivement. Le chapitre 1 est la première fiche complète de référence.
-- `laboratoire-bitcoin.html` propose des démonstrations interactives autour des transactions UTXO, des empreintes, des arbres de Merkle et de la preuve de travail.
-- `style.css` assure la présentation responsive et les composants pédagogiques.
 
-## Niveau de contenu
-Le chapitre 1 comprend des explications progressives, des exemples concrets, des schémas, un simulateur de pouvoir d'achat, un glossaire, un cas pratique, un quiz corrigé et des sources institutionnelles.
-Les chapitres 2 à 25 restent des synthèses introductives à enrichir. Le site ne doit pas être présenté comme une encyclopédie exhaustive tant que ces développements n'ont pas été effectués et vérifiés.
+- `index.html` : page d’accueil, navigation, catalogue et lecteur de chapitres.
+- `data.js` : titres et synthèses des 25 chapitres.
+- `lessons.js`, `lessons-ecosystem.js`, `lessons-markets.js`, `lessons-candles.js` : cours approfondis.
+- `app.js` : navigation des chapitres, interactions pédagogiques et progression.
+- `laboratoire-bitcoin.html` : laboratoire interactif Bitcoin.
+- `atelier/index.html`, `atelier/atelier.css`, `atelier/js/` : interface et logique séparées de l’Atelier.
+- `atelier/js/portfolio-engine.js` : calculs financiers déterministes.
+- `atelier/js/portfolio-store.js` : validation, sauvegarde et restauration locales.
+- `atelier/js/market-data.js` : adaptateur de cours instantanés.
+- `atelier/js/history-data.js` : récupération et cache des clôtures historiques.
+- `atelier/tests/` : tests automatisés du formatage, des cours, de l’historique et du moteur de portefeuille.
 
-## Test local
-Ouvrir `index.html` dans un navigateur. Le laboratoire peut nécessiter HTTPS ou localhost pour certaines fonctions cryptographiques. Les simulations simplifient volontairement certains paramètres et ne remplacent pas un nœud Bitcoin réel.
+## Tests locaux
+
+Avec Node.js 22 ou une version compatible, depuis la racine du dépôt :
+
+```bash
+node --test atelier/tests/*.test.js
+```
+
+Le laboratoire Bitcoin peut nécessiter HTTPS ou localhost pour certaines fonctions cryptographiques. Les simulations simplifient volontairement certains paramètres et ne remplacent pas un nœud Bitcoin réel.
 
 ## Publication
-Le dépôt GitHub est relié à Vercel. Les modifications poussées sur la branche `main` déclenchent un nouveau déploiement. Aucune donnée de marché en temps réel n'est intégrée à cette édition.
+
+Le dépôt GitHub est relié à Vercel. La branche `main` alimente la production ; les travaux de l’Atelier restent sur `feature/atelier-mvp` et sa Preview. Ne pas fusionner ni promouvoir en production sans vérification et validation explicites.

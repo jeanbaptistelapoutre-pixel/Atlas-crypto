@@ -111,7 +111,8 @@
     const todayStart=Math.floor(now/DAY)*DAY;
     const createdAt=Date.parse(portfolio.createdAt);
     if(!Number.isFinite(createdAt))throw new Error('La date de création du portefeuille est invalide.');
-    const maxStart=todayStart-(MAX_DAYS-1)*DAY;
+    // The current UTC candle is incomplete and filtered below; start 1,000 full UTC days back.
+    const maxStart=todayStart-MAX_DAYS*DAY;
     const rangeStart=Math.max(Math.floor(createdAt/DAY)*DAY,maxStart);
     const truncated=createdAt<rangeStart;
     const cache=readCache(portfolio);

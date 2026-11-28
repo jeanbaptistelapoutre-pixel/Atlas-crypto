@@ -105,10 +105,11 @@ La première implémentation du track record utilise `GET /api/v3/klines` avec `
 - À chaque clôture journalière UTC, il valorise les quantités encore détenues avec les prix de clôture correspondants.
 - Si le prix d'un actif détenu manque à une date, le point du portefeuille n'est pas affiché comme complet.
 - La journée UTC en cours n'est pas traitée comme une clôture définitive.
-- Le navigateur conserve localement un cache des chandeliers, limité aux 1 000 dernières clôtures journalières par actif. Les données historiques sont mises à jour de manière incrémentale ; un échec d'actualisation doit rester signalé même lorsqu'un cache antérieur existe.
+- Le navigateur conserve localement un cache des chandeliers, limité aux 1 000 dernières clôtures journalières achevées par actif. La récupération est incrémentale ; les réponses 418/429 respectent le délai `Retry-After` lorsqu'il est fourni et activent un délai de reprise progressif. Un échec d'actualisation reste signalé même lorsqu'un cache antérieur est affiché.
+- Le portefeuille reconstruit désormais la série de valorisation et les deux benchmarks achat-conservation BTC/ETH à partir des clôtures UTC communes disponibles. L'export CSV du track record comprend les valeurs Atlas, les deux benchmarks et le drawdown.
 
 **Limites connues**
 - Les cours et bougies proviennent d'une seule plateforme, Binance Spot ; ils ne représentent pas une moyenne multi-exchanges.
-- Le prix de clôture journalier est une valorisation indicative, pas un prix d'exécution.
-- Le benchmark BTC/ETH, les exports du track record et les données intraday ne sont pas encore intégrés.
-- Les chandeliers quotidiens ne fournissent pas une courbe intraday ni une reconstitution du slippage réel.
+- Le dernier prix et les clôtures journalières sont des références indicatives, pas des prix d'exécution.
+- Le MVP ne fournit pas encore de données intraday, d'émulation de profondeur de carnet, de spread réel ni de slippage ; il ne permet donc pas de reconstituer le coût réel d'exécution.
+- Les benchmarks BTC/ETH sont des simulations pédagogiques alignées sur les clôtures UTC communes ; ils ne constituent ni un indice multi-plateformes ni une comparaison de performance garantie.

@@ -167,3 +167,25 @@ test('filters zero and unsafe historical close values from fresh responses',asyn
   assert.equal(result.candlesBySymbol.BTC.some(row=>Number(row[1])===0),false);
   assert.equal(result.candlesBySymbol.ETH.some(row=>Number(row[1])===0),false);
 });
+
+
+test('requests the full 1,000 completed UTC closes without spending the limit on today\'s unfinished candle',async()=>{
+  const now=Date.UTC(2026,10,28,14,0,0);
+  const createdAt=new Date(now-1500*DAY).toISOString();
+  const requested=[];
+  const loaded=loadHistory({
+    now,
+    fetchImpl:async url=>{
+      requested.push(new URL(url));
+      return response([],200);
+    }
+  });
+  await assert.rejects(loaded.api.getDailyHistory(portfolio(createdAt)),/Aucune clôture journalière/);
+  assert.equal(requested.length,2,'one history request per BTC and ETH benchmark');
+  const expectedStart=Math.floor(now/DAY)*DAY-1000*DAY;
+  for(const url of requested) {
+    assert.equal(Number(url.searchParams.get('startTime')),expectedStart);
+    assert.equal(Number(url.searchParams.get('limit')),1000);
+    assert.equal(url.searchParams.get('interval'),'1d');
+  }
+});
