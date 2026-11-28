@@ -62,12 +62,14 @@ begin
   if p_portfolio_key is null or p_portfolio_key !~ '^[a-z0-9-]{1,64}$' then
     raise exception 'invalid_portfolio_key' using errcode = '22023';
   end if;
-  if p_payload is null or jsonb_typeof(p_payload)<>'object'
-    or p_payload->>'schemaVersion'<>'1'
-    or jsonb_typeof(p_payload->'transactions')<>'array'
-    or case when jsonb_typeof(p_payload->'transactions')='array'
-      then jsonb_array_length(p_payload->'transactions')>10000 else true end
+  if p_payload is null
+    or jsonb_typeof(p_payload) is distinct from 'object'
+    or p_payload->>'schemaVersion' is distinct from '1'
+    or jsonb_typeof(p_payload->'transactions') is distinct from 'array'
     or octet_length(p_payload::text)>5242880 then
+    raise exception 'invalid_portfolio_payload' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_payload->'transactions')>10000 then
     raise exception 'invalid_portfolio_payload' using errcode = '22023';
   end if;
   if p_expected_version=0 then
