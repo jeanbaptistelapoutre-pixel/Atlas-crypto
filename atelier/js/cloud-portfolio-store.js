@@ -32,7 +32,7 @@
   }
   async function rpc(name,args) {
     const {data,error}=await client.rpc(name,args);
-    if(error)throw error;
+    if(error)throw friendlyError(error);
     return data;
   }
   async function writePortfolio(portfolio) {
