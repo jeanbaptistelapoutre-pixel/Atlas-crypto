@@ -1,4 +1,4 @@
-(() => {
+(async () => {
   'use strict';
 
   const gate = document.getElementById('atelier-auth-gate');
@@ -145,7 +145,20 @@
     setMessage('Le lien de récupération est valide. Définissez votre nouveau mot de passe.', 'info');
   }
 
-  const config = window.ATLAS_SUPABASE_CONFIG;
+  let config;
+  try {
+    if (!window.ATLAS_SUPABASE_CONFIG_READY) {
+      throw new Error('Supabase configuration loader is unavailable.');
+    }
+    config = await window.ATLAS_SUPABASE_CONFIG_READY;
+  } catch (error) {
+    gate.hidden = false;
+    appShell.hidden = true;
+    setMessage('Le service de connexion est temporairement indisponible. Réessayez plus tard.', 'error');
+    console.error('Unable to load the Atelier Supabase configuration.', error);
+    return;
+  }
+
   const sdk = window.supabase;
   if (!config || !config.url || !config.publishableKey || !sdk || typeof sdk.createClient !== 'function') {
     gate.hidden = false;
