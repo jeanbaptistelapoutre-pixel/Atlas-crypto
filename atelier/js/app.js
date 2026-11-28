@@ -294,16 +294,17 @@
     const last=returnPoints[returnPoints.length-1];
     const firstValue=Number(BigInt(first.valueMicro))/1e6;
     const lastValue=Number(BigInt(last.valueMicro))/1e6;
-    const periodReturn=firstValue>0?(lastValue/firstValue-1)*100:0;
-    $('#history-return').textContent=fmt.formatPct(periodReturn);
-    $('#history-return').className=periodReturn>0?'positive':periodReturn<0?'negative':'';
+    const periodReturn=returnPoints.length>=2&&firstValue>0?(lastValue/firstValue-1)*100:null;
+    $('#history-return').textContent=periodReturn===null?'—':fmt.formatPct(periodReturn);
+    $('#history-return').className=periodReturn===null?'':periodReturn>0?'positive':periodReturn<0?'negative':'';
+
     const rangeLabel=historyRange==='all'
       ?(historyInfo?.truncated?'Période disponible · 1 000 jours maximum':'Depuis la création du portefeuille')
       :'Sur les '+historyRange+' derniers jours';
     const preciseRangeLabel=historyRange==='all'&&hasComparableWindow&&!historyInfo?.truncated
       ?'Depuis la première clôture UTC commune'
       :rangeLabel;
-    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · dates communes BTC/ETH':' · série Atlas');
+    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · dates communes BTC/ETH':' · série Atlas')+(periodReturn===null?' · historique insuffisant pour calculer le rendement':'');
     $('#history-points').textContent=String(visible.filter(point=>point.kind==='daily-close').length);
 
     const riskPoints=hasComparableWindow?comparablePortfolio:visible;
@@ -314,9 +315,10 @@
       peak=Math.max(peak,value);
       if(peak>0)maxDrawdown=Math.min(maxDrawdown,(value/peak-1)*100);
     });
-    $('#history-drawdown').textContent=fmt.formatPct(maxDrawdown);
-    $('#history-drawdown').className=maxDrawdown<0?'negative':'';
-    $('#history-drawdown-label').textContent=hasComparableWindow?'Même période que le rendement':'Sur la période affichée';
+    const drawdownAvailable=riskPoints.length>=2;
+    $('#history-drawdown').textContent=drawdownAvailable?fmt.formatPct(maxDrawdown):'—';
+    $('#history-drawdown').className=drawdownAvailable&&maxDrawdown<0?'negative':'';
+    $('#history-drawdown-label').textContent=drawdownAvailable?(hasComparableWindow?'Même période que le rendement':'Sur la période affichée'):'Historique insuffisant';
     renderBenchmarkReturn('#benchmark-btc-return',visibleBtc);
     renderBenchmarkReturn('#benchmark-eth-return',visibleEth);
 

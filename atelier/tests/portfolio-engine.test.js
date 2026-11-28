@@ -379,3 +379,13 @@ test('refuses trades once the 10,000 transaction history limit is reached',()=>{
   portfolio.transactions=Array.from({length:10000},(_,index)=>({id:String(index)}));
   assert.throws(()=>engine.applyTrade(portfolio,{}),/10 000 opérations/);
 });
+
+
+test('keeps the portfolio creation marker distinct from a daily close when no candles exist',()=>{
+  const portfolio=engine.createPortfolio('10000');
+  const points=engine.buildDailyPerformance(portfolio,{},0);
+  assert.equal(points.length,1);
+  assert.equal(points[0].kind,'start');
+  assert.equal(points[0].valueMicro,portfolio.initialCapitalMicro);
+  assert.equal(points.some(point=>point.kind==='daily-close'),false);
+});
