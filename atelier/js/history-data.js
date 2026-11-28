@@ -121,7 +121,11 @@
     const retryDue=cache.checkedWithErrors===true
       ?(elapsedSinceCheck<0||elapsedSinceCheck>=Math.max(RETRY_AFTER_ERROR_MS,retryRemaining))
       :(elapsedSinceCheck<0||elapsedSinceCheck>=SUCCESS_RECHECK_MS);
-    const rateLimitCooldownActive=Boolean(cache.retryAfterAt&&Date.parse(cache.retryAfterAt)>now);
+    const sharedRateLimit=window.AtlasBinanceRateLimit?.getState?.();
+    const sharedRetryAt=Number.isSafeInteger(sharedRateLimit?.retryAt)?sharedRateLimit.retryAt:0;
+    const cachedRetryAt=cache.retryAfterAt?Date.parse(cache.retryAfterAt):0;
+    const rateLimitCooldownUntil=Math.max(Number.isFinite(cachedRetryAt)?cachedRetryAt:0,sharedRetryAt);
+    const rateLimitCooldownActive=rateLimitCooldownUntil>now;
     const shouldCheckToday=!rateLimitCooldownActive&&(force||Number(cache.checkedDay)!==todayStart||retryDue);
     const errors=[];
     const results={};
@@ -133,7 +137,7 @@
       let merged=existing.filter(row=>Number(row[0])>=rangeStart&&Number(row[0])<=now-1);
       const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
       const start=lastClose?lastClose+1:rangeStart;
-      if(shouldCheckToday||!merged.length) {
+      if(!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
         attemptedRefresh=true;
         try {
           const fresh=await fetchAssetHistory(asset,start,now);
@@ -178,12 +182,17 @@
       if(rateLimitErrors.length) {
         const minimum=rateLimitErrors.some(error=>error.status===418)?120000:60000;
         const backoff=Math.min(minimum*(2**Math.min(cache.rateLimitCount,5)),30*60*1000);
-        const retryAfter=Math.max(0,...rateLimitErrors.map(error=>Number.isFinite(error.retryAfterMs)?error.retryAfterMs:0));
+        const retryAfterValues=rateLimitErrors.map(error=>error.retryAfterMs).filter(value=>typeof value==='number'&&Number.isFinite(value)&&value>=0);
+        const retryAfter=retryAfterValues.length?Math.max(...retryAfterValues):null;
         cache.rateLimitCount=Math.min((cache.rateLimitCount||0)+1,32);
-        cache.retryAfterAt=new Date(now+Math.max(RETRY_AFTER_ERROR_MS,minimum,backoff,retryAfter)).toISOString();
+        const rateLimitError={status:rateLimitErrors.some(error=>error.status===418)?418:429,retryAfterMs:retryAfter};
+        const sharedState=window.AtlasBinanceRateLimit?.record?.(rateLimitError);
+        const sharedRetryAt=Number.isSafeInteger(sharedState?.retryAt)?sharedState.retryAt:0;
+        cache.retryAfterAt=new Date(Math.max(now+Math.max(RETRY_AFTER_ERROR_MS,minimum,backoff,retryAfter??0),sharedRetryAt)).toISOString();
       } else {
         cache.retryAfterAt=null;
         cache.rateLimitCount=0;
+        if(attemptedRefresh)window.AtlasBinanceRateLimit?.onSuccess?.();
       }
       if(!errors.length)cache.lastErrors=[];
     }

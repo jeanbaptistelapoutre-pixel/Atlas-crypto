@@ -9,14 +9,15 @@ function response(payload,status=200,headers={}) {
   const normalized=Object.fromEntries(Object.entries(headers).map(([key,value])=>[key.toLowerCase(),String(value)]));
   return {ok:status>=200&&status<300,status,json:async()=>payload,headers:{get:name=>normalized[String(name).toLowerCase()]??null}};
 }
-function loadMarketData(fetchImpl,clock={value:1000}) {
+function loadMarketData(fetchImpl,clock={value:1000},storage={}) {
   const window={};
-  const context=vm.createContext({
-    window,fetch:fetchImpl,AbortController,setTimeout,clearTimeout,console,
-    performance:{now:()=>clock.value},Date
-  });
+  const localStorage={getItem:key=>Object.prototype.hasOwnProperty.call(storage,key)?storage[key]:null,setItem:(key,value)=>{storage[key]=String(value);},removeItem:key=>{delete storage[key];}};
+  const RealDate=Date,initialMonotonic=clock.value,initialWall=clock.wallNow??RealDate.now();
+  class TestDate extends RealDate{constructor(...args){super(...(args.length?args:[TestDate.now()]));}static now(){return initialWall+(clock.value-initialMonotonic);}}
+  const context=vm.createContext({window,localStorage,fetch:fetchImpl,AbortController,setTimeout,clearTimeout,console,performance:{now:()=>clock.value},Date:TestDate});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js','binance-rate-limit.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js','market-data.js'),'utf8'),context);
-  return {api:window.AtlasMarketData,clock};
+  return {api:window.AtlasMarketData,clock,storage};
 }
 function validTickers(symbols) {
   const prices={BTCUSDC:'60000',ETHUSDC:'3000',SOLUSDC:'150',XRPUSDC:'0.6',BNBUSDC:'600',DOGEUSDC:'0.2',ADAUSDC:'0.5',LINKUSDC:'15'};
@@ -80,16 +81,34 @@ test('falls back to individual pair requests when the batch endpoint fails',asyn
     const parsed=new URL(url);
     if(parsed.searchParams.has('symbols')) {
       calls.push('batch');
-      return response({message:'temporary'},503);
+      return response({message:'unsupported batch'},400);
     }
     const symbol=parsed.searchParams.get('symbol');
     calls.push(symbol);
     if(symbol==='BTCUSDC'||symbol==='ETHUSDC')return response({symbol,lastPrice:symbol==='BTCUSDC'?'60000':'3000',priceChangePercent:'1'});
-    return response({message:'pair unavailable'},503);
+    return response({message:'pair unavailable'},400);
   });
   const result=await loaded.api.getMarkets();
   assert.equal(Array.from(result.items,item=>item.symbol).sort().join(','),'BTC,ETH');
   assert.equal(calls.length,9);
+});
+
+test('does not fan out a batch server failure into individual ticker requests',async()=>{
+ let calls=0;const loaded=loadMarketData(async()=>{calls++;return response({message:'temporary outage'},503);});
+ await assert.rejects(loaded.api.getMarkets(),/503/);assert.equal(calls,1,'5xx batch failure must remain a single request');
+});
+test('persists Retry-After across module reloads and shares the cooldown through local storage',async()=>{
+ const storage={};let calls=0;const wallNow=Date.UTC(2026,10,28,14,0,0);
+ const fetchImpl=async url=>{calls++;if(calls===1)return response({message:'rate limited'},429,{'Retry-After':'600'});const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));return response(validTickers(symbols));};
+ const first=loadMarketData(fetchImpl,{value:1000,wallNow},storage);
+ await assert.rejects(first.api.getMarkets(),/limite temporairement/);assert.equal(calls,1);
+ assert.equal(JSON.parse(storage['atlas-atelier-binance-rate-limit-v1']).retryAt,wallNow+600000);
+ const reloaded=loadMarketData(fetchImpl,{value:10,wallNow:wallNow+5*60*1000},storage);
+ await assert.rejects(reloaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);assert.equal(calls,1,'reload must not erase Retry-After');
+ const afterCooldown=loadMarketData(fetchImpl,{value:20,wallNow:wallNow+600001},storage);
+ const recovered=await afterCooldown.api.getMarkets({force:true});
+ assert.equal(calls,2);assert.equal(recovered.items.length,8);
+ assert.equal(storage['atlas-atelier-binance-rate-limit-v1'],undefined,'expired cooldown is removed');
 });
 
 test('deduplicates concurrent requests to the public market endpoint',async()=>{
@@ -159,35 +178,26 @@ test('propagates a rate limit detected during individual fallback instead of acc
   const loaded=loadMarketData(async url=>{
     calls++;
     const parsed=new URL(url);
-    if(parsed.searchParams.has('symbols'))return response({message:'batch unavailable'},503);
+    if(parsed.searchParams.has('symbols'))return response({message:'batch unavailable'},400);
     const symbol=parsed.searchParams.get('symbol');
     if(symbol==='BTCUSDC')return response({message:'rate limited'},429,{'Retry-After':'90'});
     if(symbol==='ETHUSDC')return response({symbol,lastPrice:'3000',priceChangePercent:'1'});
     return response({message:'pair unavailable'},503);
   });
   await assert.rejects(loaded.api.getMarkets(),/limite temporairement/);
-  assert.equal(calls,9,'the fallback batch was completed, but no second round may be started');
+  assert.equal(calls,2,'stop the sequential fallback on the first rate limit');
   await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
-  assert.equal(calls,9,'the discovered 429 must activate the cooldown');
+  assert.equal(calls,2,'the discovered 429 must activate the cooldown');
 });
 
-test('uses increasing backoff when a rate-limit response has no readable Retry-After header',async()=>{
-  let calls=0,limited=true;
-  const loaded=loadMarketData(async url=>{
-    calls++;
-    if(limited)return response({message:'rate limited'},429);
-    const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
-    return response(validTickers(symbols));
-  });
-  await assert.rejects(loaded.api.getMarkets(),/limite temporairement/);
-  loaded.clock.value+=60001;
-  await assert.rejects(loaded.api.getMarkets({force:true}),/limite temporairement/);
-  assert.equal(calls,2);
-  loaded.clock.value+=60001;
-  await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
-  assert.equal(calls,2,'the second 429 should extend the fallback backoff to two minutes');
-  loaded.clock.value+=60000;limited=false;
-  const result=await loaded.api.getMarkets({force:true});
-  assert.equal(calls,3);
-  assert.equal(result.items.length,8);
+test('uses conservative increasing backoff when CORS hides Retry-After',async()=>{
+ let calls=0,limited=true;const loaded=loadMarketData(async url=>{calls++;if(limited)return response({message:'rate limited'},429);const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));return response(validTickers(symbols));});
+ await assert.rejects(loaded.api.getMarkets(),/limite temporairement/);
+ loaded.clock.value+=5*60*1000-1;await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
+ assert.equal(calls,1,'pause conservatively for five minutes without the exposed header');
+ loaded.clock.value+=2;await assert.rejects(loaded.api.getMarkets({force:true}),/limite temporairement/);assert.equal(calls,2);
+ loaded.clock.value+=10*60*1000-1;await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
+ assert.equal(calls,2,'second no-header 429 extends fallback to ten minutes');
+ loaded.clock.value+=2;limited=false;const result=await loaded.api.getMarkets({force:true});
+ assert.equal(calls,3);assert.equal(result.items.length,8);
 });

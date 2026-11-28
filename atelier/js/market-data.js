@@ -2,8 +2,6 @@
   'use strict';
   const BASE='https://data-api.binance.vision/api/v3';
   const REFRESH_MS=60000;
-  const RATE_LIMIT_FALLBACK_MS=60000;
-  const IP_BAN_FALLBACK_MS=120000;
   const ASSETS=[
     {symbol:'BTC',name:'Bitcoin',pair:'BTCUSDC',mark:'₿'},
     {symbol:'ETH',name:'Ethereum',pair:'ETHUSDC',mark:'Ξ'},
@@ -18,7 +16,6 @@
   let lastFetchMonotonic=null;
   let pending=null;
   let rateLimitedUntil=0;
-  let consecutiveRateLimits=0;
   let lastRateLimitError=null;
   function readRetryAfterMs(response) {
     let header='';
@@ -72,15 +69,18 @@
   function monotonicNow() {
     return typeof performance!=='undefined'&&typeof performance.now==='function'?performance.now():Date.now();
   }
+  function syncRateLimit() {
+    const state=window.AtlasBinanceRateLimit?.getState?.();
+    if(state&&state.retryAt>Date.now()) {
+      rateLimitedUntil=monotonicNow()+Math.max(0,state.retryAt-Date.now());
+      lastRateLimitError=new Error(state.status===418?'Binance a temporairement bloqué les requêtes depuis cette adresse IP.':'La source de marché limite temporairement les requêtes.');
+      lastRateLimitError.status=state.status;return state;
+    }
+    rateLimitedUntil=0;lastRateLimitError=null;return null;
+  }
   function applyRateLimit(error) {
-    consecutiveRateLimits+=1;
-    const minimum=error.status===418?IP_BAN_FALLBACK_MS:RATE_LIMIT_FALLBACK_MS;
-    const backoff=Math.min(minimum*(2**Math.min(consecutiveRateLimits-1,5)),30*60*1000);
-    const retryAfter=error.retryAfterMs;
-    const hasRetryAfter=typeof retryAfter==='number'&&Number.isFinite(retryAfter)&&retryAfter>=0;
-    const delay=Math.max(minimum,hasRetryAfter?retryAfter:backoff);
-    rateLimitedUntil=monotonicNow()+delay;
-    lastRateLimitError=error;
+    const state=window.AtlasBinanceRateLimit?.record?.(error);
+    if(state){rateLimitedUntil=monotonicNow()+Math.max(0,state.retryAt-Date.now());lastRateLimitError=error;}
   }
   async function fetchBatch() {
     const symbols=ASSETS.map(asset=>asset.pair);
@@ -89,16 +89,20 @@
     try {
       payload=await fetchWithTimeout(url);
     } catch(error) {
-      // Do not multiply a rate-limit, IP-ban or access-denied response into eight more requests.
-      if([403,418,429].includes(error.status))throw error;
-      // A batch can fail if a venue has removed or restricted one pair. Retry individually to preserve available assets.
-      const results=await Promise.allSettled(ASSETS.map(async asset=>{
-        const ticker=await fetchWithTimeout(BASE+'/ticker/24hr?symbol='+encodeURIComponent(asset.pair));
-        return normalise(ticker,asset);
-      }));
-      const blocked=results.find(result=>result.status==='rejected'&&[403,418,429].includes(result.reason?.status));
-      if(blocked)throw blocked.reason;
-      const partial=results.filter(result=>result.status==='fulfilled'&&result.value).map(result=>result.value);
+      // Only a client-side batch rejection can indicate an unsupported pair combination.
+      // Network errors, timeouts, access denial and server errors must never fan out into eight requests.
+      if(error.status!==400)throw error;
+      const partial=[];
+      for(const asset of ASSETS){
+        try{
+          const ticker=await fetchWithTimeout(BASE+'/ticker/24hr?symbol='+encodeURIComponent(asset.pair)),item=normalise(ticker,asset);
+          if(item)partial.push(item);
+        }catch(itemError){
+          if([403,418,429].includes(itemError.status))throw itemError;
+          if([400,404,422].includes(itemError.status))continue;
+          throw itemError;
+        }
+      }
       if(!partial.length)throw error;
       return partial;
     }
@@ -107,6 +111,7 @@
     return ASSETS.map(asset=>normalise(byPair.get(asset.pair)||{},asset)).filter(Boolean);
   }
   async function getMarkets({force=false}={}) {
+    syncRateLimit();
     const now=monotonicNow();
     if(!force&&cached&&lastFetchMonotonic!==null&&now>=lastFetchMonotonic&&now-lastFetchMonotonic<REFRESH_MS)return cached;
     if(pending)return pending;
@@ -121,9 +126,8 @@
       if(!items.length)throw new Error('Aucun des actifs suivis ne dispose actuellement d’une paire USDC disponible sur la source.');
       cached={items,updatedAt:new Date().toISOString(),source:'Binance Spot'};
       lastFetchMonotonic=monotonicNow();
-      consecutiveRateLimits=0;
-      rateLimitedUntil=0;
-      lastRateLimitError=null;
+      const activeRateLimit=window.AtlasBinanceRateLimit?.onSuccess?.();
+      if(!activeRateLimit){rateLimitedUntil=0;lastRateLimitError=null;}
       return cached;
     }).catch(error=>{
       if(error.status===418||error.status===429)applyRateLimit(error);

@@ -1,4 +1,4 @@
-:root{--atelier-bg:#0b0e11;--atelier-panel:#131722;--atelier-panel-2:#181d27;--atelier-blue:#2962ff;--atelier-cream:#eaecef;--atelier-muted:#848e9c;--atelier-line:#2b3139;--atelier-green:#0ecb81;--atelier-red:#f6465d}
+:root{--atelier-bg:#0b0e11;--atelier-panel:#131722;--atelier-panel-2:#181d27;--atelier-blue:#5b8cff;--atelier-cream:#eaecef;--atelier-muted:#848e9c;--atelier-line:#2b3139;--atelier-green:#0ecb81;--atelier-red:#f6465d}
 *{box-sizing:border-box}
 html{scroll-behavior:smooth;scroll-padding-top:90px}
 body.atelier-body{margin:0;background:var(--atelier-bg);color:var(--atelier-cream);font:15px/1.65 'DM Sans',sans-serif}
@@ -349,3 +349,23 @@ tbody tr:last-child td{border-bottom:0}
   .portfolio-summary article>strong{font-size:clamp(16px,4.8vw,20px);white-space:normal;overflow-wrap:anywhere}
   .portfolio-summary .summary-main>strong{font-size:clamp(19px,5.6vw,24px)!important}
 }
+
+
+/* Transaction filters and expandable position details. */
+.history-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;color:#aeb8c6}
+.history-filters label{font-size:10px;font-weight:700;color:#9ba6b5}
+.history-filters select{min-height:34px;max-width:190px;padding:6px 28px 6px 10px;border:1px solid #39465b;border-radius:4px;background:#111722;color:#eaecef;font-size:11px}
+.history-filters>span{margin-left:auto;color:#9ba6b5;font-size:10px;font-variant-numeric:tabular-nums}
+.history-filters button{padding:7px 9px}
+.holding-actions{display:flex;align-items:center;gap:13px}
+.holding-details-row>td{padding:0;border-bottom:1px solid #2b3139;background:#10151e}
+.holding-details{padding:16px 18px 18px}
+.holding-detail-summary{display:flex;align-items:flex-start;gap:30px;flex-wrap:wrap;margin-bottom:14px}
+.holding-detail-summary span{display:grid;gap:3px}
+.holding-detail-summary small{color:#9ba6b5;font-size:8px;letter-spacing:.08em}
+.holding-detail-summary strong{color:#eaecef;font-size:13px;font-variant-numeric:tabular-nums}
+.holding-detail-history{max-width:100%;overflow:auto;border:1px solid #252d3a;border-radius:4px}
+.holding-detail-history th{background:#151b27}
+.holding-detail-history td{font-size:9px;padding:9px 10px}
+.holding-detail-note{margin:10px 0 0;color:#9ba6b5;font-size:9px}
+@media(max-width:720px){.history-filters{gap:8px}.history-filters select{max-width:calc(50% - 8px)}.history-filters>span{margin-left:0;width:100%}.holding-detail-summary{gap:16px}}

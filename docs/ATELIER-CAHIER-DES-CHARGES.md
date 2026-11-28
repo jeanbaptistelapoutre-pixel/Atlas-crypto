@@ -1,6 +1,6 @@
 # Atelier Atlas — cahier des charges initial
 
-> Statut : cadrage produit v1 — branche `feature/atelier-mvp`
+> Statut : cahier des charges initial v1 — complété par la section « Architecture et état de réalisation » en fin de document.
 > Objectif : faire passer Atlas Crypto de la compréhension théorique à l'expérimentation encadrée.
 
 ## 1. Vision
@@ -15,7 +15,7 @@ L'Atelier est éducatif. Il ne fournit ni recommandations d'achat ou de vente, n
 
 ## 2. Constat technique et décision d'architecture
 
-Le site actuel est une application statique centrée sur `index.html`, avec navigation des chapitres gérée par les ancres et `app.js`. Le Laboratoire Bitcoin est déjà isolé dans `laboratoire-bitcoin.html`. Le dépôt n'a pas de backend ni de fournisseur de cours de marché intégré à ce stade.
+Le site principal reste une application statique centrée sur `index.html`, avec navigation des chapitres gérée par les ancres et `app.js`. Le Laboratoire Bitcoin est isolé dans `laboratoire-bitcoin.html`. L'Atelier est une application statique séparée sous `atelier/` ; il consomme les endpoints publics Binance Spot depuis le navigateur et n'utilise pas de backend.
 
 Décision : créer un espace indépendant sous `atelier/`, accessible depuis la navigation principale, plutôt que d'ajouter la logique de l'Atelier au routeur des chapitres. Cette séparation protège les cours existants et permet de faire évoluer les outils sans alourdir `app.js`.
 
@@ -223,3 +223,31 @@ L'adaptateur `market-data.js` doit exposer une interface stable et gérer les er
 - Stockage initial : local au navigateur, avec export/import.
 - Aucun compte, wallet ou argent réel dans le MVP.
 - Développement isolé sur `feature/atelier-mvp`.
+
+
+---
+
+## Architecture et état de réalisation — 28 novembre 2026
+
+Cette section complète le cadrage initial ci-dessus et décrit le fonctionnement effectivement livré dans la branche de développement \`feature/atelier-mvp\`.
+
+### Modules du MVP
+
+- **Portefeuille virtuel Spot** : capital fictif en USDC, achats et ventes simulés, contrôle des liquidités et quantités, frais configurables, calcul du coût de revient et P&L.
+- **Positions** : quantité, prix moyen pondéré d'acquisition, prix de référence, valeur, P&L latent et détail des opérations liées à une position.
+- **Historique** : filtres par actif et type d'opération, affichage progressif, export CSV et sauvegarde/restauration JSON.
+- **Performance** : valorisation reconstruite à partir des clôtures journalières UTC et comparaison achat-conservation BTC/ETH lorsque les données communes sont disponibles.
+
+### Données de marché et résilience
+
+Les cours instantanés et les clôtures journalières proviennent des endpoints publics Binance Spot. Les appels sont limités dans le temps ; un échec de l'endpoint groupé ne déclenche un repli individuel que pour une réponse HTTP 400, et les actifs de ce repli sont interrogés séquentiellement. Les erreurs réseau, délais dépassés, refus d'accès et erreurs serveur ne sont pas multipliés par huit requêtes supplémentaires.
+
+Un module partagé \`atelier/js/binance-rate-limit.js\` applique et conserve localement les délais de reprise après HTTP 418/429. Il est lu par les modules de cours et d'historique, ce qui évite qu'un module contourne le blocage déclenché par l'autre. Quand l'en-tête \`Retry-After\` n'est pas accessible au navigateur, le client applique un délai progressif prudent. Le stockage local peut toutefois être désactivé, effacé ou saturé ; le mécanisme ne conserve alors qu'un état mémoire pour la session active.
+
+### Limites d'architecture à connaître
+
+Le MVP demeure sans backend : le portefeuille est propre au navigateur et n'est pas synchronisé entre appareils. Le compteur de limitation partagé est local au profil du navigateur ; il ne peut pas coordonner plusieurs appareils ou plusieurs utilisateurs qui partagent une adresse IP publique. Comme Binance applique ses limites au niveau IP, une ouverture au grand public ou un trafic plus important devra passer par un proxy/cache serveur avec une limitation centralisée, des contrôles de quota et une observabilité. Cette évolution est une étape d'architecture avant une montée en charge, pas une promesse de la version statique actuelle.
+
+### Qualité et intégration continue
+
+Le workflow \`.github/workflows/atelier-quality.yml\` contrôle la syntaxe de tous les fichiers JavaScript de l'Atelier, exécute \`node --test atelier/tests/*.test.js\` avec Node.js 22 et vérifie les espaces du diff sur les commits de la branche Atelier et les pull requests vers \`main\`.

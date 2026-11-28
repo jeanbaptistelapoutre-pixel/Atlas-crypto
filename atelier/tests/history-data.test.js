@@ -26,6 +26,7 @@ function loadHistory({now,fetchImpl,initialStorage={}}) {
     window,localStorage,fetch:fetchImpl,AbortController,setTimeout,clearTimeout,console,
     Date:makeDate(now),URL
   });
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js','binance-rate-limit.js'),'utf8'),context);
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js','history-data.js'),'utf8'),context);
   return {api:window.AtlasHistoryData,storage};
 }
@@ -151,6 +152,40 @@ test('honours Retry-After for historical 429 responses and does not let force by
   assert.equal(recoveredCache.checkedWithErrors,false);
   assert.equal(recoveredCache.retryAfterAt,null);
   assert.deepEqual(recoveredCache.lastErrors,[]);
+});
+
+
+test('keeps an empty historical cache inside the persisted Retry-After cooldown after reload',async()=>{
+  let now=Date.UTC(2026,10,28,14,0,0);
+  const createdAt=new Date(now-3*DAY).toISOString(),key='atlas-atelier-history-v1';
+  let calls=0;
+  const first=loadHistory({now,fetchImpl:async()=>{calls++;return response({message:'limited'},429,{'Retry-After':'600'});}});
+  await assert.rejects(first.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
+  assert.equal(calls,2);
+  const firstCache=JSON.parse(first.storage[key]);
+  assert.equal(firstCache.candles.BTC,undefined);assert.equal(firstCache.candles.ETH,undefined);
+  now+=5*60*1000;
+  const reloaded=loadHistory({now,initialStorage:first.storage,fetchImpl:async()=>{calls++;return response([],200);}});
+  await assert.rejects(reloaded.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
+  assert.equal(calls,2,'empty candle cache must not override the shared IP cooldown');
+  now+=5*60*1000+1;
+  const afterCooldown=loadHistory({now,initialStorage:reloaded.storage,fetchImpl:async()=>{calls++;return response([],200);}});
+  await assert.rejects(afterCooldown.api.getDailyHistory(portfolio(createdAt),{force:true}),/Aucune clôture journalière/);
+  assert.equal(calls,4,'history requests resume after Retry-After expires');
+});
+
+test('uses a conservative shared cooldown when the historical Retry-After header is unavailable',async()=>{
+  let now=Date.UTC(2026,10,28,14,0,0);
+  const createdAt=new Date(now-3*DAY).toISOString();let calls=0;
+  const first=loadHistory({now,fetchImpl:async()=>{calls++;return response({message:'limited'},429);}});
+  await assert.rejects(first.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
+  assert.equal(calls,2);
+  const lock=JSON.parse(first.storage['atlas-atelier-binance-rate-limit-v1']);
+  assert.equal(lock.retryAt,now+5*60*1000,'missing Retry-After must not be interpreted as zero');
+  now+=60*1000;
+  const reloaded=loadHistory({now,initialStorage:first.storage,fetchImpl:async()=>{calls++;return response([],200);}});
+  await assert.rejects(reloaded.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
+  assert.equal(calls,2,'history module must respect the shared fallback');
 });
 
 test('filters zero and unsafe historical close values from fresh responses',async()=>{

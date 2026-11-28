@@ -19,6 +19,11 @@
   let historyBusy = false;
   let historyRefreshQueued = false;
   let historyError = null;
+  let historyFilterSymbol = 'all';
+  let historyFilterSide = 'all';
+  let historyVisibleCount = 50;
+  let expandedHoldingSymbol = null;
+  let currentValuation = null;
 
   const setupPanel = $('#portfolio-setup');
   const dashboard = $('#portfolio-dashboard');
@@ -91,37 +96,47 @@
   }
 
   function renderHoldings(valuation) {
-    const body = $('#holdings-body');
-    const empty = $('#holdings-empty');
-    if (!valuation.positions.length) {
-      body.innerHTML = '';
-      empty.hidden = false;
-      return;
-    }
-    empty.hidden = true;
-    const bySymbol = Object.fromEntries(markets.map(item => [item.symbol,item]));
-    body.innerHTML = valuation.positions.map(position => {
-      const asset = bySymbol[position.symbol] || {name:position.symbol,mark:'◈'};
-      const qty = engine.unitsToString(position.quantityUnits,8,8);
-      const price = position.missingPrice ? 'Indisponible' : fmt.formatPrice(engine.unitsToString(position.priceUnits,8,8));
-      const value = position.missingPrice ? '—' : fmt.formatUsdc(position.marketValueMicro);
-      const pnl = position.missingPrice ? '—' : formatSignedMicro(position.unrealizedPnlMicro);
-      const cls = position.missingPrice ? '' : pnlClass(position.unrealizedPnlMicro);
-      return '<tr><td><div class="asset-cell"><span class="asset-icon">'+fmt.escapeHtml(asset.mark)+'</span><span><strong>'+fmt.escapeHtml(asset.name)+'</strong><small>'+fmt.escapeHtml(position.symbol)+'</small></span></div></td><td>'+fmt.formatQty(qty,8)+' '+fmt.escapeHtml(position.symbol)+'</td><td>'+price+'</td><td>'+value+'</td><td class="'+cls+'">'+pnl+'</td><td><button class="text-button" type="button" data-holding-sell="'+fmt.escapeHtml(position.symbol)+'">Vendre</button></td></tr>';
-    }).join('');
+    currentValuation=valuation;
+    const body=$('#holdings-body'),empty=$('#holdings-empty');
+    if(!valuation.positions.length){body.innerHTML='';expandedHoldingSymbol=null;empty.hidden=false;return;}
+    empty.hidden=true;
+    const bySymbol=Object.fromEntries(markets.map(item=>[item.symbol,item])),rows=[];
+    valuation.positions.forEach(position=>{
+      const asset=bySymbol[position.symbol]||{name:position.symbol,mark:'◈'};
+      const qtyUnits=BigInt(position.quantityUnits),qty=engine.unitsToString(position.quantityUnits,8,8);
+      const avgPriceUnits=qtyUnits>0n?(BigInt(position.costBasisMicro)*10000000000n)/qtyUnits:0n;
+      const averagePrice=fmt.formatPrice(engine.unitsToString(avgPriceUnits,8,8));
+      const price=position.missingPrice?'Indisponible':fmt.formatPrice(engine.unitsToString(position.priceUnits,8,8));
+      const value=position.missingPrice?'—':fmt.formatUsdc(position.marketValueMicro);
+      const pnl=position.missingPrice?'—':formatSignedMicro(position.unrealizedPnlMicro);
+      const cls=position.missingPrice?'':pnlClass(position.unrealizedPnlMicro);
+      const expanded=expandedHoldingSymbol===position.symbol,safeSymbol=fmt.escapeHtml(position.symbol);
+      rows.push('<tr><td><div class="asset-cell"><span class="asset-icon">'+fmt.escapeHtml(asset.mark)+'</span><span><strong>'+fmt.escapeHtml(asset.name)+'</strong><small>'+safeSymbol+'</small></span></div></td><td>'+fmt.formatQty(qty,8)+' '+safeSymbol+'</td><td>'+averagePrice+'</td><td>'+price+'</td><td>'+value+'</td><td class="'+cls+'">'+pnl+'</td><td class="holding-actions"><button class="text-button" type="button" data-holding-details="'+safeSymbol+'" aria-expanded="'+String(expanded)+'" aria-controls="holding-details-'+safeSymbol+'">'+(expanded?'Masquer':'Détails')+'</button><button class="text-button" type="button" data-holding-sell="'+safeSymbol+'">Vendre</button></td></tr>');
+      if(expanded){
+        const related=portfolio.transactions.filter(tx=>tx.symbol===position.symbol),visibleRelated=related.slice(0,50);
+        const txRows=visibleRelated.map(tx=>'<tr><td>'+fmt.escapeHtml(fmt.formatDate(tx.timestamp))+'</td><td class="'+(tx.side==='buy'?'side-buy':'side-sell')+'">'+(tx.side==='buy'?'ACHAT':'VENTE')+'</td><td>'+fmt.formatQty(tx.quantity,8)+' '+safeSymbol+'</td><td>'+fmt.formatPrice(tx.price)+'</td><td>'+fmt.formatUsdc(tx.feeMicro)+'</td><td>'+(tx.side==='sell'?formatSignedMicro(tx.realizedPnlMicro):'—')+'</td></tr>').join('');
+        rows.push('<tr class="holding-details-row"><td colspan="7"><div class="holding-details" id="holding-details-'+safeSymbol+'"><div class="holding-detail-summary"><span><small>PRIX MOYEN D’ACQUISITION</small><strong>'+averagePrice+'</strong></span><span><small>PRIX DE REVIENT RESTANT</small><strong>'+fmt.formatUsdc(position.costBasisMicro)+'</strong></span><span><small>OPÉRATIONS ASSOCIÉES</small><strong>'+related.length+'</strong></span></div><div class="holding-detail-history"><table><thead><tr><th>DATE</th><th>TYPE</th><th>QUANTITÉ</th><th>PRIX</th><th>FRAIS</th><th>P&L RÉALISÉ</th></tr></thead><tbody>'+(txRows||'<tr><td colspan="6">Aucune opération associée.</td></tr>')+'</tbody></table></div>'+(related.length>50?'<p class="holding-detail-note">Affichage des 50 opérations les plus récentes sur '+related.length+'. L’export CSV conserve l’historique complet.</p>':'')+'</div></td></tr>');
+      }
+    });
+    body.innerHTML=rows.join('');
   }
-
   function renderHistory() {
-    const body = $('#history-body');
-    const empty = $('#transactions-empty');
-    const rows = portfolio.transactions.slice(0,12);
-    empty.hidden = rows.length > 0;
-    body.innerHTML = rows.map(tx => {
-      const sideLabel = tx.side === 'buy' ? 'ACHAT' : 'VENTE';
-      const sideClass = tx.side === 'buy' ? 'side-buy' : 'side-sell';
-      const asset = marketBySymbol[tx.symbol] || {name:tx.symbol};
+    const body=$('#history-body'),empty=$('#transactions-empty'),symbolSelect=$('#history-filter-asset'),sideSelect=$('#history-filter-side'),countLabel=$('#history-count'),moreButton=$('#history-load-more');
+    const symbols=[...new Set(portfolio.transactions.map(tx=>tx.symbol))].sort();
+    const options='<option value="all">Tous les actifs</option>'+symbols.map(symbol=>'<option value="'+fmt.escapeHtml(symbol)+'">'+fmt.escapeHtml(symbol)+'</option>').join('');
+    if(symbolSelect.innerHTML!==options)symbolSelect.innerHTML=options;
+    if(!symbols.includes(historyFilterSymbol))historyFilterSymbol='all';
+    symbolSelect.value=historyFilterSymbol;sideSelect.value=historyFilterSide;
+    const filtered=portfolio.transactions.filter(tx=>(historyFilterSymbol==='all'||tx.symbol===historyFilterSymbol)&&(historyFilterSide==='all'||tx.side===historyFilterSide));
+    const rows=filtered.slice(0,historyVisibleCount);
+    empty.hidden=rows.length>0;
+    empty.textContent=portfolio.transactions.length?'Aucune opération ne correspond aux filtres sélectionnés.':'Vos transactions apparaîtront ici après votre première opération.';
+    body.innerHTML=rows.map(tx=>{
+      const sideLabel=tx.side==='buy'?'ACHAT':'VENTE',sideClass=tx.side==='buy'?'side-buy':'side-sell';
       return '<tr><td>'+fmt.escapeHtml(fmt.formatDate(tx.timestamp))+'</td><td class="'+sideClass+'">'+sideLabel+'</td><td><strong>'+fmt.escapeHtml(tx.symbol)+'</strong></td><td>'+fmt.formatQty(tx.quantity,8)+'</td><td>'+fmt.formatPrice(tx.price)+'</td><td>'+fmt.formatUsdc(tx.feeMicro)+'</td></tr>';
     }).join('');
+    countLabel.textContent=filtered.length?('Affichage de '+rows.length+' sur '+filtered.length+' opération'+(filtered.length>1?'s':'')):'0 opération';
+    moreButton.hidden=rows.length>=filtered.length;
   }
 
   function renderAllocation(valuation) {
@@ -654,6 +669,8 @@
     if(button)openTrade(button.dataset.marketBuy);
   });
   $('#holdings-body').addEventListener('click',event=>{
+    const detailsButton=event.target.closest('[data-holding-details]');
+    if(detailsButton){expandedHoldingSymbol=expandedHoldingSymbol===detailsButton.dataset.holdingDetails?null:detailsButton.dataset.holdingDetails;if(currentValuation)renderHoldings(currentValuation);return;}
     const button=event.target.closest('[data-holding-sell]');
     if(button){openTrade(button.dataset.holdingSell);tradeSide='sell';tradeInputMode='asset';updateTradeSide();$('#trade-amount').value='';renderTradePreview();}
   });
@@ -708,6 +725,9 @@
   });
 
   // Backup, restore and reset
+  $('#history-filter-asset').addEventListener('change',event=>{historyFilterSymbol=event.target.value;historyVisibleCount=50;renderHistory();});
+  $('#history-filter-side').addEventListener('change',event=>{historyFilterSide=event.target.value;historyVisibleCount=50;renderHistory();});
+  $('#history-load-more').addEventListener('click',()=>{historyVisibleCount+=50;renderHistory();});
   $('#export-json').addEventListener('click',exportJson);
   $('#export-csv').addEventListener('click',exportCsv);
   $('#export-track-record').addEventListener('click',exportTrackRecordCsv);
