@@ -10,9 +10,17 @@ Atlas Crypto est une ressource francophone gratuite consacrée à la monnaie, Bi
 - Les cours approfondis comprennent, selon le sujet, des objectifs pédagogiques, un plan de lecture, des explications progressives, des schémas, des exemples, des interactions, un glossaire, des quiz et des sources.
 - `laboratoire-bitcoin.html` propose des démonstrations pédagogiques autour des transactions UTXO, des empreintes, des arbres de Merkle et de la preuve de travail.
 
-## Atelier Atlas — espace membre en construction
+## Atelier Atlas — espace membre et environnement de pratique
 
-L'environnement de développement `feature/atelier-auth` ajoute un espace membre avec authentification Supabase, confirmation e-mail, récupération de mot de passe, profils et portefeuille Spot synchronisé dans PostgreSQL. La synchronisation est validée en Preview ; la livraison reste en brouillon et n'est pas encore publiée sur le site public. Voir `atelier/CONFIGURATION-SUPABASE.md`.
+L'Atelier Atlas est accessible depuis le site public à l'adresse /atelier/. Il s'agit d'un espace membre distinct de l'encyclopédie, avec authentification Supabase, confirmation e-mail, récupération de mot de passe et sauvegarde cloud des données personnelles.
+
+Le premier module fonctionnel est le portefeuille virtuel Spot. Trois autres modules sont présentés dans l'interface mais restent à construire :
+
+- Journal de trading : en préparation.
+- Replay de marché : en préparation.
+- Défis interactifs : en préparation.
+
+L'Atelier est exclusivement pédagogique : aucun portefeuille réel, aucune clé privée, aucun dépôt et aucun ordre n'est connecté à un exchange. La confirmation e-mail reste activée. Le SMTP intégré de Supabase est actuellement utilisé pour les essais ; un SMTP personnalisé avec domaine d'envoi vérifié sera nécessaire avant une ouverture publique des inscriptions.
 
 ## Atelier Atlas — portefeuille virtuel Spot
 
@@ -31,11 +39,17 @@ Les données de marché ne sont pas un prix d’exécution garanti. Le MVP n’�
 
 Le portefeuille est sauvegardé dans Supabase pour le compte connecté ; une copie locale de secours est isolée par identifiant utilisateur. Les écritures utilisent un contrôle de version optimiste pour détecter les modifications concurrentes. Les limites Binance sont appliquées au niveau IP : le verrouillage local protège les onglets et sessions d'un même profil, mais ne centralise pas les requêtes de plusieurs appareils ou utilisateurs partageant une IP. Une montée en charge publique nécessitera un proxy/cache serveur et une limitation centralisée. En cas de stockage local indisponible, le portefeuille reste référencé dans le cloud.
 
-**État du développement au 28 novembre 2026 :** la livraison est portée par `feature/atelier-auth` et la Pull Request [#7](https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto/pull/7), volontairement laissée en brouillon. La Preview Vercel est prête. La production reste sur `main` et ne doit pas être mise à jour avant la séparation des configurations Supabase dev/prod et la validation finale.
+**État au 29 novembre 2026 :** la Pull Request [#7](https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto/pull/7) a été fusionnée le 28 novembre 2026. Le commit `65ff7592f1b0d64208956eb60d9da55903ce7837` est sur `main` et a été déployé en Production sur [atlas-crypto-three.vercel.app](https://atlas-crypto-three.vercel.app/). La configuration Supabase DEV/PROD est séparée et l'authentification Production ainsi que la sauvegarde cloud ont fait l'objet d'une recette initiale.
 
-## Atelier Atlas — sauvegarde cloud et comptes
+## Atelier Atlas — authentification et sauvegarde cloud
 
-La branche `feature/atelier-auth` ajoute l'authentification et la synchronisation du portefeuille Spot via Supabase. Après exécution de `supabase/migrations/20261128232000_portfolio_cloud.sql`, le portefeuille est chargé depuis le compte et les écritures passent par des fonctions RPC avec contrôle de version. Le stockage local est isolé par utilisateur et conservé comme copie de secours. Un conflit de modification depuis un autre appareil bloque l'écrasement silencieux et demande de recharger la version en ligne. Le site de production n'est pas modifié tant que cette branche n'est pas validée et fusionnée.
+La livraison de l'authentification et de la synchronisation cloud est intégrée à main depuis la fusion de la PR #7. Le navigateur récupère la configuration via /api/atelier-config ; les variables Vercel distinguent le projet Supabase de développement (Preview ciblée) et celui de Production.
+
+Le portefeuille cloud est associé au compte authentifié. Les fonctions RPC utilisent auth.uid() pour identifier le propriétaire et appliquent un contrôle de version optimiste afin d'éviter l'écrasement silencieux d'une sauvegarde plus récente. Une copie locale de secours, isolée par identifiant utilisateur, reste disponible.
+
+La recette DEV multi-comptes a vérifié la séparation des profils et portefeuilles. Une recette initiale Production a également validé l'inscription/connexion et la persistance du portefeuille. Le détail des environnements, migrations, avertissements de sécurité et contrôles est documenté dans atelier/CONFIGURATION-SUPABASE.md.
+
+**Prérequis avant ouverture publique :** configurer un SMTP personnalisé avec un domaine d'envoi vérifié. Ne pas désactiver la confirmation e-mail pour contourner les limitations du SMTP intégré.
 
 ## Architecture
 
@@ -67,4 +81,15 @@ Le laboratoire Bitcoin peut nécessiter HTTPS ou localhost pour certaines foncti
 
 ## Publication
 
-Le dépôt GitHub est relié à Vercel. La branche `main` alimente la production ; l'Atelier est préparé sur `feature/atelier-auth` et sa Preview. La Pull Request #7 reste en brouillon. Ne pas fusionner ni promouvoir en production avant d'avoir séparé les environnements Supabase et obtenu la validation finale.
+Le dépôt GitHub est relié à Vercel. La branche main alimente la Production.
+
+- Site public : https://atlas-crypto-three.vercel.app/
+- Atelier : https://atlas-crypto-three.vercel.app/atelier/
+- Laboratoire : https://atlas-crypto-three.vercel.app/laboratoire-bitcoin.html
+- Dépôt : https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto
+- PR #7 : fusionnée le 28 novembre 2026.
+- Dernier commit vérifié : 65ff7592f1b0d64208956eb60d9da55903ce7837.
+- Déploiement Vercel Production correspondant : READY.
+- CI sur ce commit : 85 tests réussis, 0 échec.
+
+Avant d'ouvrir largement les inscriptions à l'Atelier, configurer un SMTP personnalisé et vérifier le domaine d'envoi. Les limites Binance restent également à traiter avant une montée en charge : les appels sont encore réalisés depuis le navigateur et ne bénéficient pas d'une limitation centralisée à l'échelle de plusieurs utilisateurs partageant une IP.
