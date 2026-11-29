@@ -324,6 +324,31 @@
     }
     return points.filter((point,index,array)=>index===0||point.timestamp>array[index-1].timestamp);
   }
+  function summarizeDailyPerformance(points) {
+    const daily=(Array.isArray(points)?points:[])
+      .filter(point=>point&&point.kind==='daily-close'&&Number.isFinite(point.timestamp)&&/^\\d+$/.test(String(point.valueMicro))&&BigInt(point.valueMicro)>0n)
+      .slice()
+      .sort((a,b)=>a.timestamp-b.timestamp);
+    const count=daily.length;
+    if(count<2)return {count,periodReturnPct:null,maxDrawdownPct:null,firstTimestamp:daily[0]?.timestamp??null,lastTimestamp:daily[count-1]?.timestamp??null};
+    const firstValue=Number(BigInt(daily[0].valueMicro))/1e6;
+    const lastValue=Number(BigInt(daily[count-1].valueMicro))/1e6;
+    let peak=0;
+    let maxDrawdown=0;
+    for(const point of daily) {
+      const value=Number(BigInt(point.valueMicro))/1e6;
+      peak=Math.max(peak,value);
+      if(peak>0)maxDrawdown=Math.min(maxDrawdown,(value/peak-1)*100);
+    }
+    return {
+      count,
+      periodReturnPct:firstValue>0?(lastValue/firstValue-1)*100:null,
+      maxDrawdownPct:maxDrawdown,
+      firstTimestamp:daily[0].timestamp,
+      lastTimestamp:daily[count-1].timestamp
+    };
+  }
+
   function buildBenchmarkPerformance(portfolioPoints, candlesBySymbol, initialCapitalMicro, symbol) {
     if(!Array.isArray(portfolioPoints))throw new Error('Historique du portefeuille invalide.');
     if(!['BTC','ETH'].includes(symbol))throw new Error('Benchmark non pris en charge.');
@@ -398,5 +423,5 @@
     if(percent>200n)throw new Error('La commission doit être comprise entre 0 et 2 %.');
     return {...portfolio,feeBps:Number(percent)};
   }
-  window.AtlasPortfolioEngine={MONEY_SCALE,ASSET_SCALE,PRICE_SCALE,parseUnits,unitsToString,notionalMicro,quantityUnits,feeMicro,createPortfolio,previewBuy,previewBuyByQuantity,previewSell,previewSellByGross,applyTrade,valuePortfolio,buildDailyPerformance,buildBenchmarkPerformance,buildPortfolioAllocation,setFeeBps,safePortfolio};
+  window.AtlasPortfolioEngine={MONEY_SCALE,ASSET_SCALE,PRICE_SCALE,parseUnits,unitsToString,notionalMicro,quantityUnits,feeMicro,createPortfolio,previewBuy,previewBuyByQuantity,previewSell,previewSellByGross,applyTrade,valuePortfolio,buildDailyPerformance,summarizeDailyPerformance,buildBenchmarkPerformance,buildPortfolioAllocation,setFeeBps,safePortfolio};
 })();
