@@ -326,7 +326,7 @@
   }
   function summarizeDailyPerformance(points) {
     const daily=(Array.isArray(points)?points:[])
-      .filter(point=>point&&point.kind==='daily-close'&&Number.isFinite(point.timestamp)&&/^\\d+$/.test(String(point.valueMicro))&&BigInt(point.valueMicro)>0n)
+      .filter(point=>point&&point.kind==='daily-close'&&Number.isFinite(point.timestamp)&&/^\d+$/.test(String(point.valueMicro))&&BigInt(point.valueMicro)>0n)
       .slice()
       .sort((a,b)=>a.timestamp-b.timestamp);
     const count=daily.length;
