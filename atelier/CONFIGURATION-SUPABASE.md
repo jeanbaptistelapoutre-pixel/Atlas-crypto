@@ -121,16 +121,17 @@ Les trois fonctions RPC sont SECURITY DEFINER de façon intentionnelle. Le code 
 
 Les vérifications de privilèges confirment que anon ne peut pas exécuter ces RPC et que les rôles navigateur n'ont pas de droit SQL SELECT direct sur user_portfolios. Le rôle authenticated peut appeler les RPC, ce qui explique l'avertissement Security Advisor associé aux fonctions SECURITY DEFINER.
 
-### Écart constaté dans le journal de migrations
+### Historique de migrations — synchronisé et revérifié le 29 novembre
 
-L'historique Supabase retourné le 29 novembre n'est pas identique entre les environnements :
+Les projets DEV (atelier-atlas-dev) et PROD (atelier-atlas-prod) présentent désormais exactement les mêmes trois versions dans leur historique Supabase :
 
-- DEV atelier-atlas-dev : une seule entrée enregistrée, 20261128223151 / harden_rls_event_trigger_acl.
-- PROD atelier-atlas-prod : trois entrées enregistrées, correspondant à 20261128230000_profiles, 20261128232000_portfolio_cloud et harden_rls_event_trigger_acl.
+1. 20261128230000 — profiles
+2. 20261128232000 — portfolio_cloud
+3. 20261129001000 — harden_rls_event_trigger_acl
 
-Cet écart de journal ne signifie pas que les deux premières migrations sont absentes de DEV : les tables, colonnes, politiques, déclencheurs et fonctions correspondants y sont bien présents. La cause exacte de l'écart d'enregistrement n'est pas établie.
+La réconciliation a été effectuée avec `supabase migration repair` pour corriger les entrées de suivi, sans rejouer le SQL des migrations. Le contrôle après réparation via Supabase `list_migrations` a confirmé la même liste dans les deux environnements.
 
-**Ne pas réexécuter les migrations 1 et 2 pour tenter de corriger cet historique.** Avant de s'appuyer sur supabase migration list, db push ou une procédure de migration automatisée pour une prochaine évolution, réconcilier le journal DEV avec l'état réel du schéma selon une procédure contrôlée et sans recréer les objets.
+**Cette opération est terminée.** Ne pas relancer `migration repair`, `db push` ou une migration déjà appliquée sur ces versions. Pour une évolution future, créer une nouvelle migration versionnée, la revoir et la valider d'abord sur DEV avant toute décision concernant PROD.
 
 ### Déclencheur technique RLS
 
@@ -161,7 +162,12 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 - Déploiement Production : dpl_6uSvAgcQeixLioUAz9fe5DBabnop, état READY, branche main, commit 65ff7592f1b0d64208956eb60d9da55903ce7837.
 - /, /atelier/, /laboratoire-bitcoin.html et /api/atelier-config : HTTP 200 lors du contrôle du 29 novembre.
 - /api/atelier-config renvoie l'URL PROD et la clé Publishable prévue pour le navigateur, avec cache-control: no-store.
-- GitHub Actions, workflow Atelier quality gate, exécution du 28 novembre sur le commit de fusion : syntaxe validée, 85 tests réussis, 0 échec, contrôle git diff --check réussi.
+- GitHub Actions sur main, workflow Atelier quality gate : syntaxe validée, 85 tests réussis, 0 échec, contrôle git diff --check réussi.
+- PR #8 (documentation), exécution 39 : workflow terminé avec succès.
+- PR #9 (historique Binance), exécution 41 : workflow terminé avec succès, 86 tests, 0 échec. Preview READY : https://atlas-crypto-4zr2s0s4s-jeanbaptistelapoutre-6483.vercel.app/
+- PR #10 (déconnexion), exécution 42 : workflow terminé avec succès, 87 tests, 0 échec. Preview READY : https://atlas-crypto-ivybe8ty3-jeanbaptistelapoutre-6483.vercel.app/
+
+Les PR #9 et #10 sont encore ouvertes. Leurs aperçus Vercel sont READY, mais la configuration Preview Supabase DEV reste limitée à la branche feature/atelier-auth : il ne faut donc pas considérer leurs parcours Auth comme testés sur ces aperçus. Les PR #9 et #10 ne modifient ni le schéma Supabase ni les variables Vercel.
 
 La CI confirme les tests automatisés ; elle ne constitue pas une recette manuelle complète du portefeuille Spot.
 
@@ -171,13 +177,14 @@ La PR #7 est déjà fusionnée et déployée. Il ne reste donc aucune étape de 
 
 Priorités de consolidation :
 
-1. **Réconcilier l'historique des migrations DEV** avec le schéma présent, sans réexécuter les migrations existantes.
-2. **Achever la recette fonctionnelle du portefeuille Spot** : achat, vente partielle/totale, frais, P&L, positions, historique, valorisation, benchmarks, conflits, import/export, session expirée et stockage local indisponible. Les tests destructifs doivent rester sur DEV ou un compte explicitement prévu à cet effet.
-3. **Revoir les limites Binance** : les appels sont encore faits depuis le navigateur ; le verrou local ne centralise pas les usages de plusieurs personnes/appareils partageant une IP. Préparer proxy/cache serveur et limitation centralisée avant une montée en charge.
-4. **Configurer un SMTP personnalisé** et vérifier le domaine d'envoi avant de communiquer largement sur les inscriptions. Garder la confirmation e-mail activée.
-5. **Réexaminer les recommandations de sécurité Auth**, notamment la protection contre les mots de passe compromis, selon les fonctionnalités disponibles sur le plan utilisé.
-6. **Étudier la protection de la branche main** avec des règles de branche et des contrôles requis. Au moment du contrôle, GitHub indiquait que main n'était pas protégée.
-7. Finaliser les contrôles responsive, l'ergonomie et la documentation utilisateur du portefeuille Spot.
+1. **Achever la recette fonctionnelle du portefeuille Spot sur DEV** : achat, vente partielle/totale, frais, P&L, positions, historique, valorisation, benchmarks, conflits, import/export, session expirée, erreurs réseau et stockage local indisponible. Les tests destructifs doivent rester sur DEV ou un compte explicitement prévu à cet effet.
+2. **Finaliser la revue et la décision de fusion des PR #9 et #10**, individuellement, puis vérifier chaque déploiement Production déclenché. Elles sont encore ouvertes à la date de ce document.
+3. **Finaliser la PR #8 de documentation** après vérification de son nouveau contenu et de sa CI.
+4. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les requêtes Binance sont encore lancées depuis le navigateur et le verrou local ne coordonne pas plusieurs appareils ou utilisateurs partageant une IP.
+5. **Configurer un SMTP personnalisé** avec un domaine d'envoi vérifié avant toute ouverture publique des inscriptions. Garder la confirmation e-mail activée.
+6. **Réexaminer les recommandations de sécurité Auth**, notamment la protection contre les mots de passe compromis, selon les fonctionnalités du plan utilisé.
+7. **Vérifier la protection de la branche main** et configurer des règles de revue et de CI requises si cela est possible avec le plan et les paramètres du dépôt.
+8. Finaliser les contrôles responsive, l'accessibilité clavier, les messages d'erreur, les performances et la documentation utilisateur du portefeuille Spot.
 
 Après consolidation du portefeuille, la feuille de route reste : Journal de trading, Replay de marché, Défis interactifs, connexion progressive des modules, puis approfondissement des 18 chapitres introductifs restants.
 
