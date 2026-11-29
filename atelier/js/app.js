@@ -253,7 +253,7 @@
     value.textContent=pct===null?'—':fmt.formatPct(pct);
     value.className=pct===null?'':pct>0?'positive':pct<0?'negative':'';
     const detail=$(id+'-detail');
-    if(detail)detail.textContent=points.length>1?points.length+' clôtures comparables':'Historique comparable insuffisant';
+    if(detail)detail.textContent=points.length>1?points.length+' clôtures · achat-conservation simulé':'Historique comparable insuffisant';
   }
 
   function renderPerformancePanel() {
@@ -266,8 +266,26 @@
     const chartWrap=$('.performance-chart-wrap');
     const visible=visibleHistoryPoints();
     const visibleDaily=visible.filter(point=>point.kind==='daily-close');
+    const maturity=$('#history-maturity');
+    const maturityLabel=$('#history-maturity-label');
+    const maturityCount=$('#history-maturity-count');
+    const maturityDetail=$('#history-maturity-detail');
+    const maturityTrack=$('#history-maturity-track');
+    const maturityBar=$('#history-maturity-bar');
     const hasDailyClose=visibleDaily.length>0;
     const hasTwoDailyCloses=visibleDaily.length>=2;
+    maturity.hidden=!hasDailyClose;
+    const maturityValue=Math.min(visibleDaily.length,2);
+    if(hasDailyClose) {
+      maturityLabel.textContent=hasTwoDailyCloses?'Seuil minimum atteint pour la série Atlas':'Historique en construction';
+      maturityCount.textContent=hasTwoDailyCloses?visibleDaily.length+' clôtures complètes':visibleDaily.length+' / 2 clôtures minimum';
+      maturityTrack.setAttribute('aria-valuenow',String(maturityValue));
+      maturityTrack.setAttribute('aria-valuetext',visibleDaily.length+' clôture(s) complète(s) sur la période sélectionnée');
+      maturityBar.style.width=(maturityValue/2*100)+'%';
+      maturityDetail.textContent=hasTwoDailyCloses
+        ?'Le rendement et le drawdown Atlas peuvent être calculés sur les clôtures disponibles. Les benchmarks BTC et ETH nécessitent aussi au moins deux dates UTC communes avec leurs cours respectifs.'
+        :'Une deuxième clôture journalière complète est nécessaire pour calculer un rendement et un drawdown sur cette période. Les benchmarks demandent également deux clôtures communes avec BTC et ETH.';
+    }
     const visibleBtc=visibleBenchmarkPoints(historyBenchmarks.BTC?.points||[]);
     const visibleEth=visibleBenchmarkPoints(historyBenchmarks.ETH?.points||[]);
     panel.hidden=!hasDailyClose;
@@ -328,7 +346,7 @@
     const preciseRangeLabel=historyRange==='all'&&hasComparableWindow&&!historyInfo?.truncated
       ?'Depuis la première clôture UTC commune'
       :rangeLabel;
-    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · dates communes BTC/ETH':' · série Atlas')+(periodReturn===null?' · deux clôtures complètes requises':'');
+    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · portefeuille Atlas comparé aux dates communes BTC/ETH':' · valeur totale du portefeuille Atlas')+(periodReturn===null?' · deux clôtures complètes requises':'');
     $('#history-points').textContent=String(visibleDaily.length);
 
     const drawdownAvailable=summary.maxDrawdownPct!==null;
