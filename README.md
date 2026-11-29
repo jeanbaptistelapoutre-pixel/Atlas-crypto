@@ -81,19 +81,19 @@ Le laboratoire Bitcoin peut nécessiter HTTPS ou localhost pour certaines foncti
 
 ## Publication
 
-Le dépôt GitHub est relié à Vercel. La branche main alimente la Production.
+Le dépôt GitHub est relié à Vercel. La branche `main` alimente la Production.
 
 - Site public : https://atlas-crypto-three.vercel.app/
 - Atelier : https://atlas-crypto-three.vercel.app/atelier/
 - Laboratoire : https://atlas-crypto-three.vercel.app/laboratoire-bitcoin.html
 - Dépôt : https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto
-- PR #7 : fusionnée le 28 novembre 2026.
-- HEAD Production vérifié le 29 novembre : 65ff7592f1b0d64208956eb60d9da55903ce7837 ; déploiement Vercel correspondant : READY.
-- CI sur main : 85 tests réussis, 0 échec.
-- PR #8 (documentation) : ouverte ; README et configuration Supabase actualisés, CI réussie sur la version corrigée.
-- PR #9 (historique Binance) : ouverte ; CI réussie, 86 tests, Preview Vercel READY. Le correctif séquence les requêtes historiques et arrête la séquence après HTTP 418/429.
-- PR #10 (déconnexion) : ouverte ; CI réussie, 87 tests, Preview Vercel READY. Le correctif restaure le bouton en cas d'erreur Supabase ou d'exception réseau.
-- PR #11 (graphique de performance) : ouverte en brouillon ; CI réussie, 86 tests, Preview Vercel READY. La recette manuelle a confirmé l'état explicatif avec une seule clôture et le maintien du même message sur 7J, 30J, 90J et Tout. La PR ajoute un repère de maturité des données, une explication Atlas vs benchmarks et des améliorations responsive ; ces derniers ajouts restent à vérifier visuellement.
-- Les PR #9, #10 et #11 ne sont pas fusionnées et ne sont donc pas déployées en Production.
+- PR #7 : livraison initiale de l'Atelier, fusionnée le 28 novembre 2026.
+- PR #8 : documentation Supabase/Production, fusionnée le 29 novembre.
+- PR #9 : limitation des requêtes historiques après HTTP 418/429, fusionnée le 29 novembre et déployée.
+- PR #10 : récupération de l'interface après échec Supabase/réseau pendant la déconnexion, fusionnée le 29 novembre et déployée.
+- HEAD Production vérifié après ces fusions : `2ad808ea2a315a76b7ae58dec7c9d870f4887644`, déploiement Vercel READY.
+- Aucun problème runtime n'a été remonté par le contrôle Vercel sur l'heure suivant les derniers déploiements.
+- PR #12 (graphique de performance) : ouverte en brouillon ; 89 tests réussis, Preview Vercel READY et ciblée sur Supabase DEV. La validation visuelle des nouveaux repères de maturité et du responsive reste à terminer.
+- PR #11 est fermée et remplacée par la PR #12 ; aucun changement de code n'a été perdu lors de la remise à jour de sa branche.
 
-Avant d'ouvrir largement les inscriptions à l'Atelier, configurer un SMTP personnalisé et vérifier le domaine d'envoi. Les limites Binance restent également à traiter avant une montée en charge : les appels sont encore réalisés depuis le navigateur et ne bénéficient pas d'une limitation centralisée à l'échelle de plusieurs utilisateurs partageant une IP.
+Avant d'ouvrir largement les inscriptions à l'Atelier, configurer un SMTP personnalisé et vérifier le domaine d'envoi. Les limites Binance restent également à traiter avant une montée en charge : les appels de marché instantanés sont encore lancés depuis le navigateur et ne bénéficient pas d'une limitation centralisée à l'échelle de plusieurs utilisateurs partageant une IP.
