@@ -166,8 +166,11 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 - PR #8 (documentation), exécution 39 : workflow terminé avec succès.
 - PR #9 (historique Binance), exécution 41 : workflow terminé avec succès, 86 tests, 0 échec. Preview READY : https://atlas-crypto-4zr2s0s4s-jeanbaptistelapoutre-6483.vercel.app/
 - PR #10 (déconnexion), exécution 42 : workflow terminé avec succès, 87 tests, 0 échec. Preview READY : https://atlas-crypto-ivybe8ty3-jeanbaptistelapoutre-6483.vercel.app/
+- PR #11 (graphique de performance), exécution 49 : workflow terminé avec succès, 86 tests, 0 échec. Preview READY : https://atlas-crypto-i0u1u9eyq-jeanbaptistelapoutre-6483.vercel.app/atelier/
 
-Les PR #9 et #10 sont encore ouvertes. Leurs aperçus Vercel sont READY, mais la configuration Preview Supabase DEV reste limitée à la branche feature/atelier-auth : il ne faut donc pas considérer leurs parcours Auth comme testés sur ces aperçus. Les PR #9 et #10 ne modifient ni le schéma Supabase ni les variables Vercel.
+Les PR #9, #10 et #11 sont encore ouvertes. Les aperçus #9 et #10 peuvent construire les changements applicatifs, mais la configuration Preview Supabase DEV n'est pas généralisée à ces branches ; ne pas considérer les parcours Auth testés sur ces aperçus. La Preview de la PR #11 est explicitement reliée au projet Supabase DEV par trois variables Vercel limitées à sa branche. Les PR #9, #10 et #11 ne modifient ni le schéma Supabase ni les variables Vercel Production.
+
+La recette interactive du graphique sur la PR #11 a confirmé une clôture disponible et un état cohérent pour les périodes 7J, 30J, 90J et Tout. L'ajout du repère de maturité et de la note méthodologique est encore en cours de validation visuelle.
 
 La CI confirme les tests automatisés ; elle ne constitue pas une recette manuelle complète du portefeuille Spot.
 
@@ -177,14 +180,15 @@ La PR #7 est déjà fusionnée et déployée. Il ne reste donc aucune étape de 
 
 Priorités de consolidation :
 
-1. **Achever la recette fonctionnelle du portefeuille Spot sur DEV** : achat, vente partielle/totale, frais, P&L, positions, historique, valorisation, benchmarks, conflits, import/export, session expirée, erreurs réseau et stockage local indisponible. Les tests destructifs doivent rester sur DEV ou un compte explicitement prévu à cet effet.
-2. **Finaliser la revue et la décision de fusion des PR #9 et #10**, individuellement, puis vérifier chaque déploiement Production déclenché. Elles sont encore ouvertes à la date de ce document.
-3. **Terminer la revue finale et décider de la fusion de la PR #8**, dont la documentation et la CI ont désormais été actualisées et vérifiées.
-4. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les requêtes Binance sont encore lancées depuis le navigateur et le verrou local ne coordonne pas plusieurs appareils ou utilisateurs partageant une IP.
-5. **Configurer un SMTP personnalisé** avec un domaine d'envoi vérifié avant toute ouverture publique des inscriptions. Garder la confirmation e-mail activée.
-6. **Réexaminer les recommandations de sécurité Auth**, notamment la protection contre les mots de passe compromis, selon les fonctionnalités du plan utilisé.
-7. **Vérifier la protection de la branche main** et configurer des règles de revue et de CI requises si cela est possible avec le plan et les paramètres du dépôt.
-8. Finaliser les contrôles responsive, l'accessibilité clavier, les messages d'erreur, les performances et la documentation utilisateur du portefeuille Spot.
+1. **Achever la recette fonctionnelle du portefeuille Spot sur DEV** : les achats, la vente partielle et la vente totale BTC/ETH ont commencé à être vérifiés ; terminer les contrôles de frais et P&L sur plusieurs cas, valorisation, historique, benchmark, conflits de version, import/export, session expirée, erreurs réseau et stockage local indisponible. Les tests destructifs restent sur DEV ou un compte explicitement prévu à cet effet.
+2. **Finaliser la vérification visuelle de la PR #11** sur bureau et mobile : repère de maturité, note Atlas vs benchmarks, infobulles et défilement responsive. La PR reste en brouillon jusqu'à cette recette.
+3. **Revoir et décider séparément des PR #9 et #10** (historique Binance après HTTP 418/429 ; récupération de déconnexion), puis contrôler chaque déploiement Production après fusion.
+4. **Finaliser la PR #8 de documentation**, puis vérifier le déploiement correspondant si elle est fusionnée.
+5. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les requêtes Binance sont encore lancées depuis le navigateur et le verrou local ne coordonne pas plusieurs appareils ou utilisateurs partageant une IP.
+6. **Configurer un SMTP personnalisé** avec un domaine d'envoi vérifié avant toute ouverture publique des inscriptions. Garder la confirmation e-mail activée.
+7. **Réexaminer les recommandations de sécurité Auth**, notamment la protection contre les mots de passe compromis, selon les fonctionnalités du plan utilisé.
+8. **Vérifier la protection de la branche main** et configurer des règles de revue et de CI requises si cela est possible avec le plan et les paramètres du dépôt.
+9. Finaliser les contrôles responsive, l'accessibilité clavier, les messages d'erreur, les performances et la documentation utilisateur du portefeuille Spot.
 
 Après consolidation du portefeuille, la feuille de route reste : Journal de trading, Replay de marché, Défis interactifs, connexion progressive des modules, puis approfondissement des 18 chapitres introductifs restants.
 
