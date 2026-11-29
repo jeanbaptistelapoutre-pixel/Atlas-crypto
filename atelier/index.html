@@ -259,8 +259,12 @@
                   <span class="performance-legend-item" data-legend-series="btc"><i class="legend-swatch legend-btc"></i>Bitcoin · achat-conservation</span>
                   <span class="performance-legend-item" data-legend-series="eth"><i class="legend-swatch legend-eth"></i>Ethereum · achat-conservation</span>
                 </div>
-                <div class="performance-chart-wrap">
-                  <svg id="performance-chart" viewBox="0 0 900 270" role="img" aria-label="Comparaison des performances du portefeuille Atlas avec Bitcoin et Ethereum aux clôtures journalières UTC"></svg>
+                <div class="performance-chart-state" id="history-chart-state" role="status" aria-live="polite" hidden>
+                  <strong>Une deuxième clôture journalière est nécessaire.</strong>
+                  <p>Une seule clôture UTC complète est disponible pour cette période. Le point de départ du portefeuille n’est pas une clôture de marché.</p>
+                </div>
+                <div class="performance-chart-wrap" hidden>
+                  <svg id="performance-chart" viewBox="0 0 1000 310" role="img" aria-label="Valeur du portefeuille et benchmarks aux clôtures journalières UTC"></svg>
                 </div>
                 <p class="history-status" id="history-status" role="status" aria-live="polite">Préparation de l’historique…</p>
               </div>
