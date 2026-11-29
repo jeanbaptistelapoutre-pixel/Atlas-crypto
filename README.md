@@ -93,6 +93,7 @@ Le dépôt GitHub est relié à Vercel. La branche main alimente la Production.
 - PR #8 (documentation) : ouverte ; README et configuration Supabase actualisés, CI réussie sur la version corrigée.
 - PR #9 (historique Binance) : ouverte ; CI réussie, 86 tests, Preview Vercel READY. Le correctif séquence les requêtes historiques et arrête la séquence après HTTP 418/429.
 - PR #10 (déconnexion) : ouverte ; CI réussie, 87 tests, Preview Vercel READY. Le correctif restaure le bouton en cas d'erreur Supabase ou d'exception réseau.
-- Les PR #9 et #10 ne sont pas encore fusionnées et ne sont donc pas déployées en Production.
+- PR #11 (graphique de performance) : ouverte en brouillon ; CI réussie, 86 tests, Preview Vercel READY. La recette manuelle a confirmé l'état explicatif avec une seule clôture et le maintien du même message sur 7J, 30J, 90J et Tout. La PR ajoute un repère de maturité des données, une explication Atlas vs benchmarks et des améliorations responsive ; ces derniers ajouts restent à vérifier visuellement.
+- Les PR #9, #10 et #11 ne sont pas fusionnées et ne sont donc pas déployées en Production.
 
 Avant d'ouvrir largement les inscriptions à l'Atelier, configurer un SMTP personnalisé et vérifier le domaine d'envoi. Les limites Binance restent également à traiter avant une montée en charge : les appels sont encore réalisés depuis le navigateur et ne bénéficient pas d'une limitation centralisée à l'échelle de plusieurs utilisateurs partageant une IP.
