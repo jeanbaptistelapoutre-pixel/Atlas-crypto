@@ -179,7 +179,7 @@ Priorités de consolidation :
 
 1. **Achever la recette fonctionnelle du portefeuille Spot sur DEV** : achat, vente partielle/totale, frais, P&L, positions, historique, valorisation, benchmarks, conflits, import/export, session expirée, erreurs réseau et stockage local indisponible. Les tests destructifs doivent rester sur DEV ou un compte explicitement prévu à cet effet.
 2. **Finaliser la revue et la décision de fusion des PR #9 et #10**, individuellement, puis vérifier chaque déploiement Production déclenché. Elles sont encore ouvertes à la date de ce document.
-3. **Finaliser la PR #8 de documentation** après vérification de son nouveau contenu et de sa CI.
+3. **Terminer la revue finale et décider de la fusion de la PR #8**, dont la documentation et la CI ont désormais été actualisées et vérifiées.
 4. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les requêtes Binance sont encore lancées depuis le navigateur et le verrou local ne coordonne pas plusieurs appareils ou utilisateurs partageant une IP.
 5. **Configurer un SMTP personnalisé** avec un domaine d'envoi vérifié avant toute ouverture publique des inscriptions. Garder la confirmation e-mail activée.
 6. **Réexaminer les recommandations de sécurité Auth**, notamment la protection contre les mots de passe compromis, selon les fonctionnalités du plan utilisé.
