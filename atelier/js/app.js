@@ -358,8 +358,8 @@
 
     if(!hasTwoDailyCloses) {
       svg.innerHTML='';
-      chartState.querySelector('strong').textContent='Une deuxième clôture journalière est nécessaire.';
-      chartState.querySelector('p').textContent='Une seule clôture UTC complète est disponible pour cette période. Le point de départ du portefeuille n’est pas une clôture de marché : nous attendons une deuxième clôture pour tracer une courbe et calculer un rendement ou un drawdown fiables.';
+      chartState.querySelector('strong').textContent='La courbe apparaîtra après la prochaine clôture UTC complète.';
+      chartState.querySelector('p').textContent='La série Atlas représente la valeur totale du portefeuille à chaque clôture journalière. Aucun segment intermédiaire n’est inventé entre deux observations.';
     } else {
       const series=[
         {points:visibleDaily,lineClass:'chart-line',pointClass:'chart-last-point',label:'Portefeuille Atlas'},
