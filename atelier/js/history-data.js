@@ -131,26 +131,31 @@
     const results={};
     let attemptedRefresh=false;
 
-    const updates=await Promise.all(symbols.map(async symbol=>{
+    // Fetch sequentially so a 418/429 response stops the remaining requests immediately.
+    // Promise.all would already have sent every asset request before the first limit is observed.
+    const updates=[];
+    let rateLimitDetected=false;
+    for(const symbol of symbols) {
       const asset=assetBySymbol[symbol];
       const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isFinite(Number(row[0]))&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))):[];
       let merged=existing.filter(row=>Number(row[0])>=rangeStart&&Number(row[0])<=now-1);
       const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
-      const start=lastClose?lastClose+1:rangeStart;
-      if(!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
+      const startTime=lastClose?lastClose+1:rangeStart;
+      if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
         attemptedRefresh=true;
         try {
-          const fresh=await fetchAssetHistory(asset,start,now);
+          const fresh=await fetchAssetHistory(asset,startTime,now);
           const byTime=new Map(merged.map(row=>[Number(row[0]),row]));
           fresh.forEach(row=>byTime.set(Number(row[0]),row));
           merged=[...byTime.values()].sort((a,b)=>Number(a[0])-Number(b[0])).slice(-MAX_DAYS);
           if(fresh.length)cache.lastSuccessAt=new Date().toISOString();
         } catch(error) {
           errors.push({symbol,message:error.message,status:Number.isInteger(error.status)?error.status:null,retryAfterMs:Number.isFinite(error.retryAfterMs)?error.retryAfterMs:null});
+          if(error.status===418||error.status===429)rateLimitDetected=true;
         }
       }
-      return [symbol,merged];
-    }));
+      updates.push([symbol,merged]);
+    }
     updates.forEach(([symbol,rows])=>{
       results[symbol]=rows;
       if(rows.length)cache.candles[symbol]=rows;

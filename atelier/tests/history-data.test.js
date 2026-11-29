@@ -121,8 +121,8 @@ test('honours Retry-After for historical 429 responses and does not let force by
     fetchImpl:async()=>{calls++;return response({message:'limited'},429,{'Retry-After':'600'});}
   });
   const failed=await first.api.getDailyHistory(portfolio(createdAt),{force:true});
-  assert.equal(calls,2);
-  assert.equal(failed.errors.length,2);
+  assert.equal(calls,1,'stop after the first rate-limit response');
+  assert.equal(failed.errors.length,1,'only BTC was requested and returned HTTP 429; ETH remains served from cache');
   const afterFailure=JSON.parse(first.storage[key]);
   assert.equal(afterFailure.checkedWithErrors,true);
   assert.equal(afterFailure.retryAfterAt,new Date(now+600000).toISOString());
@@ -135,8 +135,8 @@ test('honours Retry-After for historical 429 responses and does not let force by
     fetchImpl:async()=>{calls++;return response([],200);}
   });
   const cached=await duringCooldown.api.getDailyHistory(portfolio(createdAt),{force:true});
-  assert.equal(calls,2,'forced refresh must not bypass the Retry-After deadline');
-  assert.equal(cached.errors.length,2,'the failed refresh remains visible during the cooldown');
+  assert.equal(calls,1,'forced refresh must not bypass the Retry-After deadline');
+  assert.equal(cached.errors.length,1,'the failed BTC refresh remains visible while ETH is served from cache');
   assert.equal(cached.checkedAt,new Date(now-5*60*1000).toISOString());
 
   now+=5*60*1000+1;
@@ -146,7 +146,7 @@ test('honours Retry-After for historical 429 responses and does not let force by
     fetchImpl:async()=>{calls++;return response([],200);}
   });
   const recovered=await afterCooldown.api.getDailyHistory(portfolio(createdAt),{force:true});
-  assert.equal(calls,4,'requests resume only after Retry-After has elapsed');
+  assert.equal(calls,3,'both assets are retried after Retry-After has elapsed');
   assert.equal(recovered.errors.length,0);
   const recoveredCache=JSON.parse(afterCooldown.storage[key]);
   assert.equal(recoveredCache.checkedWithErrors,false);
@@ -161,17 +161,17 @@ test('keeps an empty historical cache inside the persisted Retry-After cooldown 
   let calls=0;
   const first=loadHistory({now,fetchImpl:async()=>{calls++;return response({message:'limited'},429,{'Retry-After':'600'});}});
   await assert.rejects(first.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
-  assert.equal(calls,2);
+  assert.equal(calls,1,'do not send the next asset request after HTTP 429');
   const firstCache=JSON.parse(first.storage[key]);
   assert.equal(firstCache.candles.BTC,undefined);assert.equal(firstCache.candles.ETH,undefined);
   now+=5*60*1000;
   const reloaded=loadHistory({now,initialStorage:first.storage,fetchImpl:async()=>{calls++;return response([],200);}});
   await assert.rejects(reloaded.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
-  assert.equal(calls,2,'empty candle cache must not override the shared IP cooldown');
+  assert.equal(calls,1,'empty candle cache must not override the shared IP cooldown');
   now+=5*60*1000+1;
   const afterCooldown=loadHistory({now,initialStorage:reloaded.storage,fetchImpl:async()=>{calls++;return response([],200);}});
   await assert.rejects(afterCooldown.api.getDailyHistory(portfolio(createdAt),{force:true}),/Aucune clôture journalière/);
-  assert.equal(calls,4,'history requests resume after Retry-After expires');
+  assert.equal(calls,3,'history requests resume after Retry-After expires');
 });
 
 test('uses a conservative shared cooldown when the historical Retry-After header is unavailable',async()=>{
@@ -179,13 +179,13 @@ test('uses a conservative shared cooldown when the historical Retry-After header
   const createdAt=new Date(now-3*DAY).toISOString();let calls=0;
   const first=loadHistory({now,fetchImpl:async()=>{calls++;return response({message:'limited'},429);}});
   await assert.rejects(first.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
-  assert.equal(calls,2);
+  assert.equal(calls,1,'stop after the first rate-limit response');
   const lock=JSON.parse(first.storage['atlas-atelier-binance-rate-limit-v1']);
   assert.equal(lock.retryAt,now+5*60*1000,'missing Retry-After must not be interpreted as zero');
   now+=60*1000;
   const reloaded=loadHistory({now,initialStorage:first.storage,fetchImpl:async()=>{calls++;return response([],200);}});
   await assert.rejects(reloaded.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
-  assert.equal(calls,2,'history module must respect the shared fallback');
+  assert.equal(calls,1,'history module must respect the shared fallback');
 });
 
 test('filters zero and unsafe historical close values from fresh responses',async()=>{
@@ -223,4 +223,24 @@ test('requests the full 1,000 completed UTC closes without spending the limit on
     assert.equal(Number(url.searchParams.get('limit')),1000);
     assert.equal(url.searchParams.get('interval'),'1d');
   }
+});
+
+test('stops the historical request sequence immediately after the first HTTP 429 response',async()=>{
+  const now=Date.UTC(2026,10,28,14,0,0);
+  const createdAt=new Date(now-3*DAY).toISOString();
+  const requested=[];
+  const loaded=loadHistory({
+    now,
+    fetchImpl:async url=>{
+      const symbol=new URL(url).searchParams.get('symbol');
+      requested.push(symbol);
+      if(symbol==='BTCUSDC')return response({message:'limited'},429,{'Retry-After':'300'});
+      return response([],200);
+    }
+  });
+  await assert.rejects(loaded.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
+  assert.deepEqual(requested,['BTCUSDC'],'the ETH request must not be sent after BTC returns 429');
+  const shared=JSON.parse(loaded.storage['atlas-atelier-binance-rate-limit-v1']);
+  assert.equal(shared.status,429);
+  assert.equal(shared.retryAt,now+300000);
 });
