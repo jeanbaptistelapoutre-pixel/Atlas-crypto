@@ -90,7 +90,7 @@ Le dépôt GitHub est relié à Vercel. La branche main alimente la Production.
 - PR #7 : fusionnée le 28 novembre 2026.
 - HEAD Production vérifié le 29 novembre : 65ff7592f1b0d64208956eb60d9da55903ce7837 ; déploiement Vercel correspondant : READY.
 - CI sur main : 85 tests réussis, 0 échec.
-- PR #8 (documentation) : ouverte ; mise à jour en cours pour refléter l'historique de migrations désormais synchronisé et les deux correctifs récents.
+- PR #8 (documentation) : ouverte ; README et configuration Supabase actualisés, CI réussie sur la version corrigée.
 - PR #9 (historique Binance) : ouverte ; CI réussie, 86 tests, Preview Vercel READY. Le correctif séquence les requêtes historiques et arrête la séquence après HTTP 418/429.
 - PR #10 (déconnexion) : ouverte ; CI réussie, 87 tests, Preview Vercel READY. Le correctif restaure le bouton en cas d'erreur Supabase ou d'exception réseau.
 - Les PR #9 et #10 ne sont pas encore fusionnées et ne sont donc pas déployées en Production.
