@@ -284,6 +284,18 @@ tbody tr:last-child td{border-bottom:0}
 .performance-chart-state{min-height:205px;display:flex;flex-direction:column;justify-content:center;gap:9px;padding:26px 30px;border:1px dashed #34435b;background:linear-gradient(135deg,#131c2b,#10151e);color:#dce4ef}
 .performance-chart-state strong{font-size:14px;font-weight:700}
 .performance-chart-state p{max-width:720px;margin:0;color:#9ba8bb;font-size:11px;line-height:1.8}
+.history-maturity{display:grid;gap:8px;margin:0 0 15px;padding:12px 14px;border:1px solid #29364a;background:#111925}
+.history-maturity[hidden]{display:none!important}
+.history-maturity-heading{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.history-maturity-heading>div{display:grid;gap:4px;min-width:0}
+.history-maturity-kicker{color:#8f9bab;font-size:8px;letter-spacing:.12em;font-weight:700}
+.history-maturity-heading strong{color:#dce4ef;font-size:11px}
+.history-maturity-count{flex:0 0 auto;color:#a9c1ff;font-size:10px;font-weight:700;font-variant-numeric:tabular-nums}
+.history-maturity-track{height:5px;overflow:hidden;border-radius:999px;background:#273246}
+.history-maturity-track>span{display:block;height:100%;border-radius:inherit;background:#5b8cff;transition:width .2s ease}
+.history-maturity p{margin:0;color:#8997aa;font-size:9px;line-height:1.6}
+.performance-method-note{margin:0 0 10px;color:#9ba8bb;font-size:9px;line-height:1.7}
+
 .chart-line{fill:none;stroke:#3975ff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .chart-last-point{fill:#a9c1ff;stroke:#2962ff;stroke-width:3}
 .chart-hit-area{fill:transparent;stroke:none;pointer-events:all}
@@ -303,7 +315,7 @@ tbody tr:last-child td{border-bottom:0}
 .chart-last-point-btc{fill:#0ecb81;stroke:#0b0e11;stroke-width:2}
 .chart-last-point-eth{fill:#f6465d;stroke:#0b0e11;stroke-width:2}
 @media(max-width:1050px){.performance-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:560px){.performance-stats{grid-template-columns:1fr 1fr}.performance-stats>div:last-child{grid-column:auto}.history-toolbar-actions{align-items:flex-start;flex-direction:column}.history-toolbar-actions>span{text-align:left}}
+@media(max-width:560px){.performance-stats{grid-template-columns:1fr 1fr}.performance-stats>div:last-child{grid-column:1/-1}.history-toolbar-actions{align-items:flex-start;flex-direction:column}.history-toolbar-actions>span{text-align:left}.history-maturity{padding:11px}.history-maturity-heading{align-items:flex-start;flex-direction:column;gap:6px}}
 
 
 /* Portfolio allocation: compact exposure overview, including available USDC cash. */
