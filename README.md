@@ -88,8 +88,11 @@ Le dépôt GitHub est relié à Vercel. La branche main alimente la Production.
 - Laboratoire : https://atlas-crypto-three.vercel.app/laboratoire-bitcoin.html
 - Dépôt : https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto
 - PR #7 : fusionnée le 28 novembre 2026.
-- Dernier commit vérifié : 65ff7592f1b0d64208956eb60d9da55903ce7837.
-- Déploiement Vercel Production correspondant : READY.
-- CI sur ce commit : 85 tests réussis, 0 échec.
+- HEAD Production vérifié le 29 novembre : 65ff7592f1b0d64208956eb60d9da55903ce7837 ; déploiement Vercel correspondant : READY.
+- CI sur main : 85 tests réussis, 0 échec.
+- PR #8 (documentation) : ouverte ; mise à jour en cours pour refléter l'historique de migrations désormais synchronisé et les deux correctifs récents.
+- PR #9 (historique Binance) : ouverte ; CI réussie, 86 tests, Preview Vercel READY. Le correctif séquence les requêtes historiques et arrête la séquence après HTTP 418/429.
+- PR #10 (déconnexion) : ouverte ; CI réussie, 87 tests, Preview Vercel READY. Le correctif restaure le bouton en cas d'erreur Supabase ou d'exception réseau.
+- Les PR #9 et #10 ne sont pas encore fusionnées et ne sont donc pas déployées en Production.
 
 Avant d'ouvrir largement les inscriptions à l'Atelier, configurer un SMTP personnalisé et vérifier le domaine d'envoi. Les limites Binance restent également à traiter avant une montée en charge : les appels sont encore réalisés depuis le navigateur et ne bénéficient pas d'une limitation centralisée à l'échelle de plusieurs utilisateurs partageant une IP.
