@@ -20,9 +20,11 @@
       lastLoadIssue=null;
       return currentKey;
     } catch(error) {
+      // Local storage is only a recovery copy: do not block cloud initialization
+      // when the browser denies access to it.
       currentKey=scopedKey;
-      lastLoadIssue='Le stockage local est inaccessible. Le portefeuille restera disponible depuis votre compte en ligne, mais la copie de secours du navigateur ne peut pas être préparée.';
-      throw new Error(lastLoadIssue);
+      lastLoadIssue='Le stockage local est inaccessible. Le portefeuille sera chargé depuis votre compte en ligne, mais la copie de secours du navigateur ne peut pas être préparée.';
+      return currentKey;
     }
   }
 
