@@ -113,6 +113,30 @@ test('does not fabricate a valuation when a held asset has no closing price',()=
   assert.equal(points[0].kind,'start');
 });
 
+test('daily performance summary ignores the initial start marker and requires two complete closes',()=>{
+  const engine=loadEngine();
+  const points=[
+    {timestamp:1000,valueMicro:'10000000000',kind:'start'},
+    {timestamp:2000,valueMicro:'10010000000',kind:'daily-close'}
+  ];
+  const single=engine.summarizeDailyPerformance(points);
+  assert.equal(single.count,1);
+  assert.equal(single.periodReturnPct,null);
+  assert.equal(single.maxDrawdownPct,null);
+
+  const complete=engine.summarizeDailyPerformance([
+    {timestamp:3000,valueMicro:'10100000000',kind:'daily-close'},
+    {timestamp:1000,valueMicro:'10000000000',kind:'daily-close'},
+    {timestamp:2000,valueMicro:'9800000000',kind:'daily-close'},
+    {timestamp:500,valueMicro:'11000000000',kind:'start'}
+  ]);
+  assert.equal(complete.count,3);
+  assert.equal(complete.firstTimestamp,1000);
+  assert.equal(complete.lastTimestamp,3000);
+  assert.ok(Math.abs(complete.periodReturnPct-1)<1e-9);
+  assert.ok(Math.abs(complete.maxDrawdownPct-(-2))<1e-9);
+});
+
 test('builds BTC and ETH buy-and-hold benchmarks from the first common daily close',()=>{
   const engine=loadEngine();
   const firstClose=Date.UTC(2026,0,2,23,59,59,999);
