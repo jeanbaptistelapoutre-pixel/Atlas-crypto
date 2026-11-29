@@ -277,14 +277,18 @@ tbody tr:last-child td{border-bottom:0}
 .history-range-buttons button.active{border-color:#35528f;background:#18243a;color:#a9c1ff}
 .performance-toolbar>span{color:#8995a6;font-size:8px;text-align:right}
 .performance-chart-wrap{width:100%;overflow:hidden;border:1px solid #252d3a;background:#0d121a}
+.performance-chart-wrap[hidden],.performance-chart-state[hidden]{display:none!important}
 #performance-chart{display:block;width:100%;height:auto;min-height:180px}
 .chart-grid{stroke:#252d3a;stroke-width:1;stroke-dasharray:3 5}
-.chart-axis-label{fill:#8b97a8;font:10px 'DM Sans',sans-serif}
+.chart-axis-label{fill:#a3afc0;font:11px 'DM Sans',sans-serif}
+.performance-chart-state{min-height:205px;display:flex;flex-direction:column;justify-content:center;gap:9px;padding:26px 30px;border:1px dashed #34435b;background:linear-gradient(135deg,#131c2b,#10151e);color:#dce4ef}
+.performance-chart-state strong{font-size:14px;font-weight:700}
+.performance-chart-state p{max-width:720px;margin:0;color:#9ba8bb;font-size:11px;line-height:1.8}
 .chart-line{fill:none;stroke:#3975ff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .chart-last-point{fill:#a9c1ff;stroke:#2962ff;stroke-width:3}
 .history-status{margin:10px 0 0;color:#8f9bab;font-size:9px;line-height:1.7}
 @media(max-width:720px){.performance-stats{gap:6px}.performance-stats>div{padding:11px}.performance-stats strong{font-size:19px}.performance-toolbar{align-items:flex-start;flex-direction:column}.performance-toolbar>span{text-align:left}}
-@media(max-width:480px){.performance-stats{grid-template-columns:1fr 1fr}.performance-stats>div:last-child{grid-column:1/-1}.performance-chart-wrap{overflow-x:auto}#performance-chart{min-width:610px}}
+@media(max-width:480px){.performance-stats{grid-template-columns:1fr 1fr}.performance-stats>div:last-child{grid-column:1/-1}.performance-chart-wrap{overflow-x:auto}#performance-chart{min-width:720px}.performance-chart-state{min-height:180px;padding:20px}}
 
 .history-toolbar-actions{display:flex;align-items:center;gap:17px;justify-content:flex-end}
 .history-toolbar-actions>span{color:#8995a6;font-size:8px;text-align:right}
