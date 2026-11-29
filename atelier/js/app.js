@@ -344,9 +344,9 @@
       chartState.querySelector('p').textContent='Une seule clôture UTC complète est disponible pour cette période. Le point de départ du portefeuille n’est pas une clôture de marché : nous attendons une deuxième clôture pour tracer une courbe et calculer un rendement ou un drawdown fiables.';
     } else {
       const series=[
-        {points:visibleDaily,lineClass:'chart-line',pointClass:'chart-last-point'},
-        {points:visibleBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc'},
-        {points:visibleEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth'}
+        {points:visibleDaily,lineClass:'chart-line',pointClass:'chart-last-point',label:'Portefeuille Atlas'},
+        {points:visibleBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc',label:'Bitcoin · achat-conservation'},
+        {points:visibleEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth',label:'Ethereum · achat-conservation'}
       ].filter(item=>item.points.length>=2);
       const allPoints=series.flatMap(item=>item.points);
       const firstTimestamp=visibleDaily[0].timestamp;
@@ -401,10 +401,17 @@
         const area=portfolioPath+' L '+xAt(lastPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' L '+xAt(firstPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' Z';
         chart+='<path d="'+area+'" fill="url(#atelier-history-fill)"/>';
       }
+      const tooltipDateFormatter=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeZone:'UTC'});
       for(const item of series) {
         const linePath=pathFor(item.points);
         const latest=item.points[item.points.length-1];
-        chart+='<path d="'+linePath+'" class="'+item.lineClass+'"/>';
+        chart+='<path d="'+linePath+'" class="'+item.lineClass+'"><title>'+item.label+' · clôtures UTC</title></path>';
+        chart+=item.points.map(point=>{
+          const x=xAt(point.timestamp).toFixed(2);
+          const y=yAt(Number(BigInt(point.valueMicro))/1e6).toFixed(2);
+          const detail=item.label+' · '+tooltipDateFormatter.format(new Date(point.timestamp))+' : '+fmt.formatUsdc(point.valueMicro);
+          return '<circle cx="'+x+'" cy="'+y+'" r="7" class="chart-hit-area"><title>'+fmt.escapeHtml(detail)+'</title></circle>';
+        }).join('');
         chart+='<circle cx="'+xAt(latest.timestamp).toFixed(2)+'" cy="'+yAt(Number(BigInt(latest.valueMicro))/1e6).toFixed(2)+'" r="4" class="'+item.pointClass+'"/>';
       }
       svg.innerHTML=chart+dates;
