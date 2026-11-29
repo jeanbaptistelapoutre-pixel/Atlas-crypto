@@ -253,7 +253,7 @@
     value.textContent=pct===null?'—':fmt.formatPct(pct);
     value.className=pct===null?'':pct>0?'positive':pct<0?'negative':'';
     const detail=$(id+'-detail');
-    if(detail)detail.textContent=points.length>1?points.length+' clôtures comparables':'Historique comparable insuffisant';
+    if(detail)detail.textContent=points.length>1?points.length+' clôtures · achat-conservation simulé':'Historique comparable insuffisant';
   }
 
   function renderPerformancePanel() {
@@ -262,15 +262,38 @@
     const statusLabel=$('#history-status-label');
     const status=$('#history-status');
     const svg=$('#performance-chart');
+    const chartState=$('#history-chart-state');
+    const chartWrap=$('.performance-chart-wrap');
     const visible=visibleHistoryPoints();
     const visibleDaily=visible.filter(point=>point.kind==='daily-close');
+    const maturity=$('#history-maturity');
+    const maturityLabel=$('#history-maturity-label');
+    const maturityCount=$('#history-maturity-count');
+    const maturityDetail=$('#history-maturity-detail');
+    const maturityTrack=$('#history-maturity-track');
+    const maturityBar=$('#history-maturity-bar');
     const hasDailyClose=visibleDaily.length>0;
+    const hasTwoDailyCloses=visibleDaily.length>=2;
+    maturity.hidden=!hasDailyClose;
+    const maturityValue=Math.min(visibleDaily.length,2);
+    if(hasDailyClose) {
+      maturityLabel.textContent=hasTwoDailyCloses?'Seuil minimum atteint pour la série Atlas':'Historique en construction';
+      maturityCount.textContent=hasTwoDailyCloses?visibleDaily.length+' clôtures complètes':visibleDaily.length+' / 2 clôtures minimum';
+      maturityTrack.setAttribute('aria-valuenow',String(maturityValue));
+      maturityTrack.setAttribute('aria-valuetext',visibleDaily.length+' clôture(s) complète(s) sur la période sélectionnée');
+      maturityBar.style.width=(maturityValue/2*100)+'%';
+      maturityDetail.textContent=hasTwoDailyCloses
+        ?'Le rendement et le drawdown Atlas peuvent être calculés sur les clôtures disponibles. Les benchmarks BTC et ETH nécessitent aussi au moins deux dates UTC communes avec leurs cours respectifs.'
+        :'Une deuxième clôture journalière complète est nécessaire pour calculer un rendement et un drawdown sur cette période. Les benchmarks demandent également deux clôtures communes avec BTC et ETH.';
+    }
     const visibleBtc=visibleBenchmarkPoints(historyBenchmarks.BTC?.points||[]);
     const visibleEth=visibleBenchmarkPoints(historyBenchmarks.ETH?.points||[]);
     panel.hidden=!hasDailyClose;
     empty.hidden=hasDailyClose;
+    chartState.hidden=!hasDailyClose||hasTwoDailyCloses;
+    chartWrap.hidden=!hasTwoDailyCloses;
     $('#export-track-record').disabled=!historyPoints.some(point=>point.kind==='daily-close');
-    const legendAvailability={portfolio:hasDailyClose,btc:visibleBtc.length>0,eth:visibleEth.length>0};
+    const legendAvailability={portfolio:hasTwoDailyCloses,btc:hasTwoDailyCloses&&visibleBtc.length>=2,eth:hasTwoDailyCloses&&visibleEth.length>=2};
     document.querySelectorAll('[data-legend-series]').forEach(item=>{
       item.hidden=!legendAvailability[item.dataset.legendSeries];
     });
@@ -292,6 +315,7 @@
       $('#benchmark-btc-return-detail').textContent='Historique comparable insuffisant';
       $('#benchmark-eth-return-detail').textContent='Historique comparable insuffisant';
       svg.innerHTML='';
+      chartState.hidden=true;
       const issue=historyError||(historyInfo?.errors?.length
         ?'La dernière récupération historique est incomplète : '+historyInfo.errors.map(item=>item.symbol+' ('+item.message+')').join(' · ')
         :null);
@@ -301,96 +325,116 @@
         statusLabel.textContent='SOURCE INDISPONIBLE';
       } else {
         empty.querySelector('strong').textContent='Votre historique se construit.';
-        empty.querySelector('p').textContent='Une valeur de départ seule ne constitue pas encore un historique de performance. La première courbe apparaîtra après réception de clôtures journalières complètes pour les actifs détenus.';
+        empty.querySelector('p').textContent='Une valeur de départ seule ne constitue pas un historique de performance. La première courbe apparaîtra après réception de clôtures journalières complètes pour les actifs détenus.';
         statusLabel.textContent='EN ATTENTE';
       }
       return;
     }
 
     const commonBenchmarkDates=new Set(visibleBtc.map(point=>point.timestamp));
-    const comparablePortfolio=visible.filter(point=>point.kind==='daily-close'&&commonBenchmarkDates.has(point.timestamp));
+    const comparablePortfolio=visibleDaily.filter(point=>commonBenchmarkDates.has(point.timestamp));
     const hasComparableWindow=comparablePortfolio.length>=2&&visibleBtc.length>=2&&visibleEth.length>=2;
-    const returnPoints=hasComparableWindow?comparablePortfolio:visible;
-    const first=returnPoints[0];
-    const last=returnPoints[returnPoints.length-1];
-    const firstValue=Number(BigInt(first.valueMicro))/1e6;
-    const lastValue=Number(BigInt(last.valueMicro))/1e6;
-    const periodReturn=returnPoints.length>=2&&firstValue>0?(lastValue/firstValue-1)*100:null;
+    const returnPoints=hasComparableWindow?comparablePortfolio:visibleDaily;
+    const summary=engine.summarizeDailyPerformance(returnPoints);
+    const periodReturn=summary.periodReturnPct;
     $('#history-return').textContent=periodReturn===null?'—':fmt.formatPct(periodReturn);
     $('#history-return').className=periodReturn===null?'':periodReturn>0?'positive':periodReturn<0?'negative':'';
 
     const rangeLabel=historyRange==='all'
-      ?(historyInfo?.truncated?'Période disponible · 1 000 jours maximum':'Depuis la création du portefeuille')
+      ?(historyInfo?.truncated?'Période disponible · 1 000 jours maximum':'Depuis la première clôture complète')
       :'Sur les '+historyRange+' derniers jours';
     const preciseRangeLabel=historyRange==='all'&&hasComparableWindow&&!historyInfo?.truncated
       ?'Depuis la première clôture UTC commune'
       :rangeLabel;
-    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · dates communes BTC/ETH':' · série Atlas')+(periodReturn===null?' · historique insuffisant pour calculer le rendement':'');
-    $('#history-points').textContent=String(visible.filter(point=>point.kind==='daily-close').length);
+    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · portefeuille Atlas comparé aux dates communes BTC/ETH':' · valeur totale du portefeuille Atlas')+(periodReturn===null?' · deux clôtures complètes requises':'');
+    $('#history-points').textContent=String(visibleDaily.length);
 
-    const riskPoints=hasComparableWindow?comparablePortfolio:visible;
-    let peak=0;
-    let maxDrawdown=0;
-    riskPoints.forEach(point=>{
-      const value=Number(BigInt(point.valueMicro))/1e6;
-      peak=Math.max(peak,value);
-      if(peak>0)maxDrawdown=Math.min(maxDrawdown,(value/peak-1)*100);
-    });
-    const drawdownAvailable=riskPoints.length>=2;
-    $('#history-drawdown').textContent=drawdownAvailable?fmt.formatPct(maxDrawdown):'—';
-    $('#history-drawdown').className=drawdownAvailable&&maxDrawdown<0?'negative':'';
-    $('#history-drawdown-label').textContent=drawdownAvailable?(hasComparableWindow?'Même période que le rendement':'Sur la période affichée'):'Historique insuffisant';
+    const drawdownAvailable=summary.maxDrawdownPct!==null;
+    $('#history-drawdown').textContent=drawdownAvailable?fmt.formatPct(summary.maxDrawdownPct):'—';
+    $('#history-drawdown').className=drawdownAvailable&&summary.maxDrawdownPct<0?'negative':'';
+    $('#history-drawdown-label').textContent=drawdownAvailable?(hasComparableWindow?'Même période que le rendement':'Sur les clôtures journalières affichées'):'Deux clôtures complètes requises';
     renderBenchmarkReturn('#benchmark-btc-return',visibleBtc);
     renderBenchmarkReturn('#benchmark-eth-return',visibleEth);
 
-    const series=[
-      {points:visible,lineClass:'chart-line',pointClass:'chart-last-point'},
-      {points:visibleBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc'},
-      {points:visibleEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth'}
-    ].filter(item=>item.points.length>0);
-    const allPoints=series.flatMap(item=>item.points);
-    const firstTimestamp=Math.min(...allPoints.map(point=>point.timestamp));
-    const lastTimestamp=Math.max(...allPoints.map(point=>point.timestamp));
-    const width=900,height=270,left=82,right=22,top=18,bottom=37;
-    const plotWidth=width-left-right,plotHeight=height-top-bottom;
-    const xAt=timestamp=>left+(lastTimestamp===firstTimestamp?plotWidth/2:(timestamp-firstTimestamp)/(lastTimestamp-firstTimestamp)*plotWidth);
-    const values=allPoints.map(point=>Number(BigInt(point.valueMicro))/1e6);
-    let min=Math.min(...values),max=Math.max(...values);
-    if(min===max){const pad=Math.max(Math.abs(min)*.005,1);min-=pad;max+=pad;}
-    else {const pad=(max-min)*.12;min-=pad;max+=pad;}
-    const yAt=value=>top+(max-value)/(max-min)*plotHeight;
-    const pathFor=points=>points.map((point,index)=>{
-      const previous=points[index-1];
-      const newSegment=!previous||point.timestamp-previous.timestamp>129600000;
-      return (newSegment?'M':'L')+xAt(point.timestamp).toFixed(2)+' '+yAt(Number(BigInt(point.valueMicro))/1e6).toFixed(2);
-    }).join(' ');
-    const grid=[0,1,2,3].map(index=>{
-      const value=max-(max-min)*index/3;
-      const y=top+plotHeight*index/3;
-      const label=fmt.formatUsdc(String(Math.round(value*1e6)));
-      return '<line x1="'+left+'" y1="'+y+'" x2="'+(width-right)+'" y2="'+y+'" class="chart-grid"/><text x="'+(left-12)+'" y="'+(y+4)+'" class="chart-axis-label" text-anchor="end">'+label+'</text>';
-    }).join('');
-    const tickTimes=[...new Set([0,1,2,3].map(index=>Math.round(firstTimestamp+(lastTimestamp-firstTimestamp)*index/3)))];
-    const dates=tickTimes.map(timestamp=>{
-      const label=new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',timeZone:'UTC'}).format(new Date(timestamp));
-      return '<text x="'+xAt(timestamp)+'" y="'+(height-10)+'" class="chart-axis-label" text-anchor="middle">'+label+'</text>';
-    }).join('');
-    let chart='<defs><linearGradient id="atelier-history-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2962ff" stop-opacity=".22"/><stop offset="100%" stop-color="#2962ff" stop-opacity="0"/></linearGradient></defs>'+grid;
-    const portfolioPath=pathFor(visible);
-    const firstPortfolio=visible[0],lastPortfolio=visible[visible.length-1];
-    const portfolioHasGaps=visible.some((point,index)=>index>0&&point.timestamp-visible[index-1].timestamp>129600000);
-    if(!portfolioHasGaps) {
-      const area=portfolioPath+' L '+xAt(lastPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' L '+xAt(firstPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' Z';
-      chart+='<path d="'+area+'" fill="url(#atelier-history-fill)"/>';
+    if(!hasTwoDailyCloses) {
+      svg.innerHTML='';
+      chartState.querySelector('strong').textContent='Une deuxième clôture journalière est nécessaire.';
+      chartState.querySelector('p').textContent='Une seule clôture UTC complète est disponible pour cette période. Le point de départ du portefeuille n’est pas une clôture de marché : nous attendons une deuxième clôture pour tracer une courbe et calculer un rendement ou un drawdown fiables.';
+    } else {
+      const series=[
+        {points:visibleDaily,lineClass:'chart-line',pointClass:'chart-last-point',label:'Portefeuille Atlas'},
+        {points:visibleBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc',label:'Bitcoin · achat-conservation'},
+        {points:visibleEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth',label:'Ethereum · achat-conservation'}
+      ].filter(item=>item.points.length>=2);
+      const allPoints=series.flatMap(item=>item.points);
+      const firstTimestamp=visibleDaily[0].timestamp;
+      const lastTimestamp=visibleDaily[visibleDaily.length-1].timestamp;
+      const width=1000,height=310,left=150,right=30,top=24,bottom=48;
+      const plotWidth=width-left-right,plotHeight=height-top-bottom;
+      const xAt=timestamp=>left+(lastTimestamp===firstTimestamp?plotWidth/2:(timestamp-firstTimestamp)/(lastTimestamp-firstTimestamp)*plotWidth);
+      const values=allPoints.map(point=>Number(BigInt(point.valueMicro))/1e6);
+      const dataMin=Math.min(...values),dataMax=Math.max(...values);
+      const spread=dataMax-dataMin;
+      const padding=spread>0?Math.max(spread*.15,Math.max(Math.abs(dataMax),Math.abs(dataMin),1)*.001):Math.max(Math.abs(dataMax)*.002,1);
+      const paddedMin=dataMin-padding,paddedMax=dataMax+padding;
+      const rawStep=(paddedMax-paddedMin)/4;
+      const magnitude=Math.pow(10,Math.floor(Math.log10(rawStep)));
+      const normalized=rawStep/magnitude;
+      const niceFactor=normalized<=1?1:normalized<=2?2:normalized<=2.5?2.5:normalized<=5?5:10;
+      const step=niceFactor*magnitude;
+      const axisMin=Math.floor(paddedMin/step)*step;
+      const axisMax=Math.ceil(paddedMax/step)*step;
+      const yAt=value=>top+(axisMax-value)/(axisMax-axisMin)*plotHeight;
+      const ticks=[];
+      for(let value=axisMin;value<=axisMax+step*.000001&&ticks.length<7;value+=step)ticks.push(value);
+      const grid=ticks.map(value=>{
+        const y=yAt(value);
+        const label=fmt.formatUsdc(String(Math.round(value*1e6)));
+        return '<line x1="'+left+'" y1="'+y.toFixed(2)+'" x2="'+(width-right)+'" y2="'+y.toFixed(2)+'" class="chart-grid"/><text x="'+(left-14)+'" y="'+(y+4).toFixed(2)+'" class="chart-axis-label" text-anchor="end">'+label+'</text>';
+      }).join('');
+      const pathFor=points=>points.map((point,index)=>{
+        const previous=points[index-1];
+        const newSegment=!previous||point.timestamp-previous.timestamp>129600000;
+        return (newSegment?'M':'L')+xAt(point.timestamp).toFixed(2)+' '+yAt(Number(BigInt(point.valueMicro))/1e6).toFixed(2);
+      }).join(' ');
+      const uniqueDates=[];
+      const seenDates=new Set();
+      for(const point of visibleDaily) {
+        const dateKey=new Date(point.timestamp).toISOString().slice(0,10);
+        if(!seenDates.has(dateKey)){seenDates.add(dateKey);uniqueDates.push(point);}
+      }
+      const tickIndexes=[...new Set([0,Math.floor((uniqueDates.length-1)/3),Math.floor((uniqueDates.length-1)*2/3),uniqueDates.length-1])].sort((a,b)=>a-b);
+      const crossesYear=new Date(firstTimestamp).getUTCFullYear()!==new Date(lastTimestamp).getUTCFullYear();
+      const dateFormatter=new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',...(crossesYear?{year:'numeric'}:{}),timeZone:'UTC'});
+      const dates=tickIndexes.map(index=>{
+        const point=uniqueDates[index];
+        const label=dateFormatter.format(new Date(point.timestamp));
+        return '<text x="'+xAt(point.timestamp).toFixed(2)+'" y="'+(height-12)+'" class="chart-axis-label" text-anchor="middle">'+label+'</text>';
+      }).join('');
+      let chart='<title>Valeur du portefeuille aux clôtures journalières UTC</title><defs><linearGradient id="atelier-history-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2962ff" stop-opacity=".22"/><stop offset="100%" stop-color="#2962ff" stop-opacity="0"/></linearGradient></defs>'+grid;
+      const portfolioPath=pathFor(visibleDaily);
+      const firstPortfolio=visibleDaily[0],lastPortfolio=visibleDaily[visibleDaily.length-1];
+      const portfolioHasGaps=visibleDaily.some((point,index)=>index>0&&point.timestamp-visibleDaily[index-1].timestamp>129600000);
+      if(!portfolioHasGaps) {
+        const area=portfolioPath+' L '+xAt(lastPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' L '+xAt(firstPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' Z';
+        chart+='<path d="'+area+'" fill="url(#atelier-history-fill)"/>';
+      }
+      const tooltipDateFormatter=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeZone:'UTC'});
+      for(const item of series) {
+        const linePath=pathFor(item.points);
+        const latest=item.points[item.points.length-1];
+        chart+='<path d="'+linePath+'" class="'+item.lineClass+'"><title>'+item.label+' · clôtures UTC</title></path>';
+        chart+=item.points.map(point=>{
+          const x=xAt(point.timestamp).toFixed(2);
+          const y=yAt(Number(BigInt(point.valueMicro))/1e6).toFixed(2);
+          const detail=item.label+' · '+tooltipDateFormatter.format(new Date(point.timestamp))+' : '+fmt.formatUsdc(point.valueMicro);
+          return '<circle cx="'+x+'" cy="'+y+'" r="7" class="chart-hit-area"><title>'+fmt.escapeHtml(detail)+'</title></circle>';
+        }).join('');
+        chart+='<circle cx="'+xAt(latest.timestamp).toFixed(2)+'" cy="'+yAt(Number(BigInt(latest.valueMicro))/1e6).toFixed(2)+'" r="4" class="'+item.pointClass+'"/>';
+      }
+      svg.innerHTML=chart+dates;
+      svg.setAttribute('aria-label','Valeur du portefeuille Atlas et benchmarks achat-conservation BTC/ETH aux clôtures journalières UTC, en USDC.');
     }
-    for(const item of series) {
-      const linePath=pathFor(item.points);
-      const latest=item.points[item.points.length-1];
-      chart+='<path d="'+linePath+'" class="'+item.lineClass+'"/>';
-      chart+='<circle cx="'+xAt(latest.timestamp)+'" cy="'+yAt(Number(BigInt(latest.valueMicro))/1e6)+'" r="4" class="'+item.pointClass+'"/>';
-    }
-    svg.innerHTML=chart+dates;
-    svg.setAttribute('aria-label','Comparaison du portefeuille Atlas avec les simulations achat-conservation BTC et ETH, en USDC, aux clôtures journalières UTC.');
 
     const notices=[];
     if(historyInfo?.truncated)notices.push('Affichage limité aux 1 000 dernières clôtures journalières.');
