@@ -8,7 +8,7 @@ const vm=require('node:vm');
 const accountA='11111111-1111-4111-8111-111111111111';
 const accountB='22222222-2222-4222-8222-222222222222';
 
-function loadAuthGate() {
+function loadAuthGate({ signOutError = null, rejectSignOut = false } = {}) {
   const ids=[
     'atelier-auth-gate','atelier-app-shell','auth-form','auth-recovery-form',
     'auth-email','auth-password','auth-submit','auth-toggle','auth-forgot',
@@ -36,7 +36,7 @@ function loadAuthGate() {
   const client={auth:{
     onAuthStateChange(callback){authListener=callback;return {data:{subscription:{unsubscribe(){}}}};},
     async getSession(){return {data:{session:sessionA},error:null};},
-    async signOut(){return {error:null};},
+    async signOut(){if(rejectSignOut)throw new Error('network unavailable');return {error:signOutError};},
     async updateUser(){return {error:null};}
   }};
   let reloadCount=0;
@@ -79,4 +79,27 @@ test('reloads before opening a different account in the same page runtime',async
   assert.equal(loaded.getReloadCount(),1);
   assert.deepEqual(loaded.assignedUsers,[accountA]);
   assert.deepEqual(loaded.initCalls,[accountA]);
+});
+
+
+test('restores the sign-out control when Supabase returns an error',async()=>{
+  const loaded=loadAuthGate({signOutError:{message:'network unavailable'}});
+  await waitForInitialApp();
+  const button=loaded.elements.get('atelier-signout');
+  await button.handlers.click();
+  assert.equal(button.disabled,false);
+  assert.equal(button.textContent,'Déconnexion');
+  assert.equal(loaded.elements.get('auth-message').textContent,'La déconnexion n’a pas abouti. Réessayez.');
+  assert.equal(loaded.getReloadCount(),0);
+});
+
+test('restores the sign-out control when the Supabase sign-out request rejects',async()=>{
+  const loaded=loadAuthGate({rejectSignOut:true});
+  await waitForInitialApp();
+  const button=loaded.elements.get('atelier-signout');
+  await button.handlers.click();
+  assert.equal(button.disabled,false);
+  assert.equal(button.textContent,'Déconnexion');
+  assert.equal(loaded.elements.get('auth-message').textContent,'La déconnexion n’a pas abouti. Réessayez.');
+  assert.equal(loaded.getReloadCount(),0);
 });
