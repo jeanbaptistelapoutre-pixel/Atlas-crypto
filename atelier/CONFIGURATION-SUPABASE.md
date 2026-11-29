@@ -32,19 +32,23 @@ L'URL et la clé Publishable sont enregistrées comme variables chiffrées dans 
 
 ### Preview — configurée pour la branche active
 
-Les trois variables sont définies sur la cible Vercel **Preview**, avec une portée limitée à la branche `feature/atelier-auth` :
+Les trois variables sont définies sur la cible Vercel **Preview**, avec une portée par branche. La branche `feature/atelier-auth` conserve son environnement DEV existant. La branche `fix/atelier-performance-chart-readability-v2`, utilisée par la PR #12, possède également ses trois variables Preview limitées à cette branche et cible explicitement `atelier-atlas-dev` :
 
 - `ATLAS_SUPABASE_URL` → projet `atelier-atlas-dev` ;
 - `ATLAS_SUPABASE_PUBLISHABLE_KEY` → clé Publishable de développement ;
 - `ATLAS_SUPABASE_ENV` → `development`.
 
-La Preview continue donc d'utiliser le projet de développement déjà validé. Les valeurs ne sont pas exposées dans ce document.
+La Preview de la PR #12 utilise donc le projet Supabase DEV uniquement ; aucune variable Supabase PROD n'est ajoutée à sa portée. Les valeurs ne sont pas exposées dans ce document.
 
-URL Preview stable déjà autorisée dans Supabase Auth :
+URL Preview stable déjà autorisée dans Supabase Auth pour `feature/atelier-auth` :
 
 `https://atlas-crypto-git-feature-atelier-auth-jeanbaptistelapoutre-6483.vercel.app/atelier/`
 
-Si l'alias Preview change, sa nouvelle URL devra être ajoutée aux Redirect URLs du projet Supabase dev.
+Preview de la PR #12 :
+
+`https://atlas-crypto-cv1afri5q-jeanbaptistelapoutre-6483.vercel.app/atelier/`
+
+Si une URL d'authentification change, sa nouvelle URL devra être ajoutée aux Redirect URLs du projet Supabase dev.
 
 ### Production — projet actif et déployé
 
@@ -159,18 +163,15 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 
 ### Vercel et qualité
 
-- Déploiement Production : dpl_6uSvAgcQeixLioUAz9fe5DBabnop, état READY, branche main, commit 65ff7592f1b0d64208956eb60d9da55903ce7837.
-- /, /atelier/, /laboratoire-bitcoin.html et /api/atelier-config : HTTP 200 lors du contrôle du 29 novembre.
-- /api/atelier-config renvoie l'URL PROD et la clé Publishable prévue pour le navigateur, avec cache-control: no-store.
-- GitHub Actions sur main, workflow Atelier quality gate : syntaxe validée, 85 tests réussis, 0 échec, contrôle git diff --check réussi.
-- PR #8 (documentation), exécution 39 : workflow terminé avec succès.
-- PR #9 (historique Binance), exécution 41 : workflow terminé avec succès, 86 tests, 0 échec. Preview READY : https://atlas-crypto-4zr2s0s4s-jeanbaptistelapoutre-6483.vercel.app/
-- PR #10 (déconnexion), exécution 42 : workflow terminé avec succès, 87 tests, 0 échec. Preview READY : https://atlas-crypto-ivybe8ty3-jeanbaptistelapoutre-6483.vercel.app/
-- PR #11 (graphique de performance), exécution 49 : workflow terminé avec succès, 86 tests, 0 échec. Preview READY : https://atlas-crypto-i0u1u9eyq-jeanbaptistelapoutre-6483.vercel.app/atelier/
+- Déploiement Production actuel : dpl_G4kq5ZSxi7p6KhFBDFrWvPh1ivsX, état READY, branche main, commit 2ad808ea2a315a76b7ae58dec7c9d870f4887644.
+- PR #9 (historique Binance), exécution 41 : workflow terminé avec succès, 86 tests, 0 échec ; fusionnée et déployée sur Production via le commit f71ff8bb43e175416a172300fc56e38bfb0c3baf.
+- PR #10 (déconnexion), exécution 42 : workflow terminé avec succès, 87 tests, 0 échec ; fusionnée et déployée sur Production via le commit 2ad808ea2a315a76b7ae58dec7c9d870f4887644.
+- PR #12 (graphique de performance), exécution 54 : workflow terminé avec succès, 89 tests, 0 échec. Preview READY : https://atlas-crypto-cv1afri5q-jeanbaptistelapoutre-6483.vercel.app/atelier/
+- Le contrôle Vercel runtime effectué après la livraison de #10 n'a remonté aucune erreur sur la fenêtre d'une heure observée.
 
-Les PR #9, #10 et #11 sont encore ouvertes. Les aperçus #9 et #10 peuvent construire les changements applicatifs, mais la configuration Preview Supabase DEV n'est pas généralisée à ces branches ; ne pas considérer les parcours Auth testés sur ces aperçus. La Preview de la PR #11 est explicitement reliée au projet Supabase DEV par trois variables Vercel limitées à sa branche. Les PR #9, #10 et #11 ne modifient ni le schéma Supabase ni les variables Vercel Production.
+Les PR #9 et #10 sont fusionnées. La Preview de la PR #12 est explicitement reliée au projet Supabase DEV par trois variables Vercel limitées à la branche `fix/atelier-performance-chart-readability-v2`. Les changements de #9 et #10 ne modifient ni le schéma Supabase ni les variables Vercel.
 
-La recette interactive du graphique sur la PR #11 a confirmé une clôture disponible et un état cohérent pour les périodes 7J, 30J, 90J et Tout. L'ajout du repère de maturité et de la note méthodologique est encore en cours de validation visuelle.
+La recette interactive de la première version graphique a confirmé une seule clôture disponible et un état cohérent sur 7J, 30J, 90J et Tout. La version #12 ajoute un repère de maturité, une note méthodologique Atlas vs benchmarks et des ajustements responsive ; la validation visuelle de ces derniers ajouts reste à finaliser.
 
 La CI confirme les tests automatisés ; elle ne constitue pas une recette manuelle complète du portefeuille Spot.
 
@@ -180,15 +181,13 @@ La PR #7 est déjà fusionnée et déployée. Il ne reste donc aucune étape de 
 
 Priorités de consolidation :
 
-1. **Achever la recette fonctionnelle du portefeuille Spot sur DEV** : les achats, la vente partielle et la vente totale BTC/ETH ont commencé à être vérifiés ; terminer les contrôles de frais et P&L sur plusieurs cas, valorisation, historique, benchmark, conflits de version, import/export, session expirée, erreurs réseau et stockage local indisponible. Les tests destructifs restent sur DEV ou un compte explicitement prévu à cet effet.
-2. **Finaliser la vérification visuelle de la PR #11** sur bureau et mobile : repère de maturité, note Atlas vs benchmarks, infobulles et défilement responsive. La PR reste en brouillon jusqu'à cette recette.
-3. **Revoir et décider séparément des PR #9 et #10** (historique Binance après HTTP 418/429 ; récupération de déconnexion), puis contrôler chaque déploiement Production après fusion.
-4. **Finaliser la PR #8 de documentation**, puis vérifier le déploiement correspondant si elle est fusionnée.
-5. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les requêtes Binance sont encore lancées depuis le navigateur et le verrou local ne coordonne pas plusieurs appareils ou utilisateurs partageant une IP.
-6. **Configurer un SMTP personnalisé** avec un domaine d'envoi vérifié avant toute ouverture publique des inscriptions. Garder la confirmation e-mail activée.
-7. **Réexaminer les recommandations de sécurité Auth**, notamment la protection contre les mots de passe compromis, selon les fonctionnalités du plan utilisé.
-8. **Vérifier la protection de la branche main** et configurer des règles de revue et de CI requises si cela est possible avec le plan et les paramètres du dépôt.
-9. Finaliser les contrôles responsive, l'accessibilité clavier, les messages d'erreur, les performances et la documentation utilisateur du portefeuille Spot.
+1. **Achever la recette fonctionnelle du portefeuille Spot sur DEV** : les premiers achats, une vente partielle et la clôture d'une position ont été réalisés en recette. Terminer les cas de commissions et P&L, valorisation, historique, benchmarks, conflits de version, import/export, session expirée, erreurs réseau et stockage local indisponible. Les tests destructifs restent sur DEV ou un compte explicitement prévu à cet effet.
+2. **Finaliser la recette visuelle de la PR #12** sur bureau et mobile : repère de maturité, note Atlas vs benchmarks, infobulles et défilement responsive. La PR reste en brouillon jusqu'à cette recette.
+3. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les requêtes de marché instantané Binance sont encore lancées depuis le navigateur et le verrou local ne coordonne pas plusieurs appareils ou utilisateurs partageant une IP. Le correctif historique #9 ne remplace pas cette architecture.
+4. **Configurer un SMTP personnalisé** avec un domaine d'envoi vérifié avant toute ouverture publique des inscriptions. Garder la confirmation e-mail activée.
+5. **Réexaminer les recommandations de sécurité Auth**, notamment la protection contre les mots de passe compromis, selon les fonctionnalités du plan utilisé.
+6. **Vérifier la protection de la branche main** et configurer des règles de revue et de CI requises si cela est possible avec le plan et les paramètres du dépôt.
+7. Finaliser les contrôles responsive, l'accessibilité clavier, les messages d'erreur, les performances et la documentation utilisateur du portefeuille Spot.
 
 Après consolidation du portefeuille, la feuille de route reste : Journal de trading, Replay de marché, Défis interactifs, connexion progressive des modules, puis approfondissement des 18 chapitres introductifs restants.
 
