@@ -288,14 +288,15 @@
     if (busy) return;
     signoutButton.disabled = true;
     signoutButton.textContent = 'Déconnexion…';
-    const { error } = await client.auth.signOut();
-    if (error) {
+    try {
+      const { error } = await client.auth.signOut();
+      if (error) throw error;
+      window.location.reload();
+    } catch {
       signoutButton.disabled = false;
       signoutButton.textContent = 'Déconnexion';
       setMessage('La déconnexion n’a pas abouti. Réessayez.', 'error');
-      return;
     }
-    window.location.reload();
   });
 
   const { data: authListener } = client.auth.onAuthStateChange((event, session) => {
