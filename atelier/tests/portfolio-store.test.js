@@ -130,3 +130,12 @@ test('does not import one account local portfolio into a different account',()=>
   assert.equal(loaded.store.load(),null);
   assert.equal(loaded.store.getStorageKey(),'atlas-atelier-portfolio-v1:'+accountB);
 });
+
+test('allows cloud initialization when localStorage access is blocked',()=>{
+  const loaded=loadStore({failRead:true,failWrite:true,failRemove:true});
+  const account='11111111-1111-4111-8111-111111111111';
+  const expectedKey='atlas-atelier-portfolio-v1:'+account;
+  assert.equal(loaded.store.setUser(account),expectedKey);
+  assert.equal(loaded.store.getStorageKey(),expectedKey);
+  assert.match(loaded.store.getLoadIssue(),/restera disponible depuis votre compte en ligne|sera chargé depuis votre compte en ligne/);
+});
