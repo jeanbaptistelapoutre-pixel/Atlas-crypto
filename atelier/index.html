@@ -245,6 +245,16 @@
                   <div><span>BENCHMARK BTC</span><strong id="benchmark-btc-return">—</strong><small id="benchmark-btc-return-detail">Achat-conservation fictif</small></div>
                   <div><span>BENCHMARK ETH</span><strong id="benchmark-eth-return">—</strong><small id="benchmark-eth-return-detail">Achat-conservation fictif</small></div>
                 </div>
+                <div class="history-maturity" id="history-maturity" hidden>
+                  <div class="history-maturity-heading">
+                    <div><span class="history-maturity-kicker">MATURITÉ DES DONNÉES</span><strong id="history-maturity-label">Historique en construction</strong></div>
+                    <span class="history-maturity-count" id="history-maturity-count">1 / 2 clôtures minimum</span>
+                  </div>
+                  <div class="history-maturity-track" id="history-maturity-track" role="progressbar" aria-label="Clôtures journalières disponibles pour la période sélectionnée" aria-valuemin="0" aria-valuemax="2" aria-valuenow="1">
+                    <span id="history-maturity-bar" style="width:50%"></span>
+                  </div>
+                  <p id="history-maturity-detail">Une deuxième clôture journalière complète est nécessaire pour calculer un rendement et un drawdown sur cette période.</p>
+                </div>
                 <div class="performance-toolbar">
                   <div class="history-range-buttons" role="group" aria-label="Période du graphique">
                     <button type="button" data-history-range="7">7J</button>
@@ -259,6 +269,7 @@
                   <span class="performance-legend-item" data-legend-series="btc"><i class="legend-swatch legend-btc"></i>Bitcoin · achat-conservation</span>
                   <span class="performance-legend-item" data-legend-series="eth"><i class="legend-swatch legend-eth"></i>Ethereum · achat-conservation</span>
                 </div>
+                <p class="performance-method-note" id="history-method-note">Atlas : variation de la valeur totale du portefeuille (liquidités et positions). Benchmarks BTC/ETH : simulations séparées d’un capital initial investi à 100 % dans un seul actif puis conservé.</p>
                 <div class="performance-chart-state" id="history-chart-state" role="status" aria-live="polite" hidden>
                   <strong>Une deuxième clôture journalière est nécessaire.</strong>
                   <p>Une seule clôture UTC complète est disponible pour cette période. Le point de départ du portefeuille n’est pas une clôture de marché.</p>
