@@ -26,7 +26,7 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
   Deno.env.set("SUPABASE_SECRET_KEYS", JSON.stringify({ default: "sb_secret_unit_test" }));
 
   try {
-    const { handleRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, parseHistoryRequest } =
+    const { handleRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, parseHistoryRequest, oldestVerifiedTimestamp } =
       await import("./index.ts");
 
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -485,4 +485,14 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       else Deno.env.set(key, value);
     }
   }
+});
+
+Deno.test("history batch freshness uses the oldest verified source timestamp", async () => {
+  const { oldestVerifiedTimestamp } = await import("./index.ts");
+  const newer = "2026-11-30T21:00:00.000Z";
+  const older = "2026-11-30T19:00:00.000Z";
+  assertEquals(oldestVerifiedTimestamp(null, newer), newer, "first batch timestamp");
+  assertEquals(oldestVerifiedTimestamp(newer, older), older, "older asset timestamp wins");
+  assertEquals(oldestVerifiedTimestamp(older, newer), older, "newer asset cannot make the batch look fresher");
+  assertEquals(oldestVerifiedTimestamp(older, new Date(Date.now() + 60_000).toISOString()), older, "future timestamp is ignored");
 });
