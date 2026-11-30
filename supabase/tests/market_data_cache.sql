@@ -9,6 +9,7 @@ declare
   v_lock jsonb;
   v_released boolean;
   v_token uuid;
+  v_lease_until timestamptz;
   v_contended jsonb;
 begin
   if has_function_privilege('anon','public.market_data_cache_read(text)','EXECUTE')
@@ -33,13 +34,29 @@ begin
     raise exception 'market cache test failed: cache write/read round trip failed';
   end if;
 
-  v_lock := public.market_data_acquire_upstream_slot(20000);
+  v_lock := public.market_data_acquire_upstream_slot(45000);
   if coalesce((v_lock->>'acquired')::boolean, false) is not true then
     raise exception 'market cache test failed: shared upstream lock was unavailable during isolated DEV test';
   end if;
   v_token := (v_lock->>'token')::uuid;
 
-  v_contended := public.market_data_acquire_upstream_slot(20000);
+  select s.lease_until into v_lease_until
+    from private.market_data_request_state s
+   where s.id = 1;
+  if v_lease_until is null
+    or v_lease_until < pg_catalog.clock_timestamp() + interval '40 seconds' then
+    raise exception 'market cache test failed: 45-second shared lease was not stored';
+  end if;
+
+  begin
+    perform public.market_data_acquire_upstream_slot(45001);
+    raise exception 'market cache test failed: lease above the 45-second maximum was accepted';
+  exception
+    when sqlstate '22023' then
+      null;
+  end;
+
+  v_contended := public.market_data_acquire_upstream_slot(45000);
   if coalesce((v_contended->>'acquired')::boolean, true)
     or v_contended->>'reason' is distinct from 'lease_busy'
     or coalesce((v_contended->>'retryAfterMs')::bigint, 0) <= 0 then
@@ -58,7 +75,7 @@ begin
     raise exception 'market cache test failed: minimum upstream spacing was not stored';
   end if;
 
-  v_contended := public.market_data_acquire_upstream_slot(20000);
+  v_contended := public.market_data_acquire_upstream_slot(45000);
   if coalesce((v_contended->>'acquired')::boolean, true)
     or v_contended->>'reason' is distinct from 'spacing'
     or coalesce((v_contended->>'retryAfterMs')::bigint, 0) <= 0 then
@@ -66,7 +83,7 @@ begin
   end if;
 
   perform pg_catalog.pg_sleep(0.3);
-  v_lock := public.market_data_acquire_upstream_slot(20000);
+  v_lock := public.market_data_acquire_upstream_slot(45000);
   if coalesce((v_lock->>'acquired')::boolean, false) is not true then
     raise exception 'market cache test failed: upstream slot was not available after the spacing interval';
   end if;
@@ -77,7 +94,7 @@ begin
     raise exception 'market cache test failed: rate-limit lease could not be released';
   end if;
 
-  v_contended := public.market_data_acquire_upstream_slot(20000);
+  v_contended := public.market_data_acquire_upstream_slot(45000);
   if coalesce((v_contended->>'acquired')::boolean, true)
     or v_contended->>'reason' is distinct from 'cooldown'
     or coalesce((v_contended->>'retryAfterMs')::bigint, 0) <= 0 then
