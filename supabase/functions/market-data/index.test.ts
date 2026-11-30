@@ -113,4 +113,29 @@ Deno.test("cached ticker and candle validators reject malformed rows safely", as
     () => parseHistoryRequest({ symbols: ["BTC", "FAKE"] }),
     "unsupported history symbol",
   );
+  const { validateCachedTickers, cachePayloadRows, parseHistoryRequest } = await import("./index.ts");
+  const fetchedAt = new Date().toISOString();
+  const valid = validateCachedTickers([
+    { symbol: "BTC", price: "60000.12345678", change24h: 1.25, fetchedAt },
+    { symbol: "ETH", price: "0", change24h: 2, fetchedAt },
+    { symbol: "FAKE", price: "100", change24h: 0, fetchedAt },
+    { symbol: "SOL", price: "not-a-price", change24h: null, fetchedAt },
+  ], fetchedAt);
+  assertEquals(valid?.length, 1, "number of valid cached tickers");
+  assertEquals(valid?.[0].symbol, "BTC", "valid cached ticker symbol");
+
+  const rows = cachePayloadRows([
+    [0, "1"],
+    [-1, "1"],
+    [Date.now() - 1_000, "1.25"],
+    [Date.now(), "0"],
+    [Date.now(), "bad"],
+    ["not-a-timestamp", "10"],
+  ]);
+  assertEquals(rows.length, 1, "number of valid cached candles");
+
+  assertThrows(
+    () => parseHistoryRequest({ symbols: ["BTC", "FAKE"] }),
+    "unsupported history symbol",
+  );
 });
