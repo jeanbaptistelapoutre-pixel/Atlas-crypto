@@ -409,8 +409,10 @@
         rows.push('<div class="chart-tooltip-row '+symbol.toLowerCase()+'"><span>'+name+' · achat-conservation</span><strong>'+fmt.escapeHtml(fmt.formatUsdc(benchmark))+'</strong></div>');
       }
     }
-    const initialCapital=Number(BigInt(state.initialCapitalMicro));
-    const changePct=initialCapital>0?(Number(BigInt(point.valueMicro))/initialCapital-1)*100:null;
+    const initialCapital=BigInt(state.initialCapitalMicro);
+    const changePct=initialCapital>0n
+      ?Number(BigInt(point.valueMicro)-initialCapital)/Number(initialCapital)*100
+      :null;
     const changeClass=changePct===null?'':changePct>0?'positive':changePct<0?'negative':'';
     const dateText=isSpot
       ?state.localDateFormatter.format(new Date(point.timestamp))
