@@ -94,9 +94,12 @@
     setupPanel.hidden = Boolean(portfolio);
     dashboard.hidden = !portfolio;
     const storageIssue=store.getLoadIssue();
+    const storageUnavailable=store.isStorageUnavailable?.()===true;
     $('#storage-warning').hidden=!storageIssue;
     $('#storage-warning-text').textContent=storageIssue||'';
-    $('#setup-form').hidden=Boolean(storageIssue);
+    // Corrupt local data must be recovered explicitly. An unavailable local
+    // backup is only a warning: the cloud portfolio can still be created/used.
+    $('#setup-form').hidden=Boolean(storageIssue&&!storageUnavailable);
     if (portfolio) renderDashboard();
   }
 
@@ -1062,7 +1065,7 @@
   // Initial setup / onboarding
   $('#setup-form').addEventListener('submit',async event=>{
     event.preventDefault();
-    if(store.getLoadIssue()) {
+    if(store.getLoadIssue()&&!store.isStorageUnavailable?.()) {
       $('#setup-error').textContent='Les anciennes données doivent d’abord être récupérées ou supprimées explicitement.';
       return;
     }
