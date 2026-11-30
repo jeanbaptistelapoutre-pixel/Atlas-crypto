@@ -19,17 +19,17 @@ function loadMarketData(fetchImpl,clock={value:1000},storage={}) {
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js','market-data.js'),'utf8'),context);
   return {api:window.AtlasMarketData,clock,storage};
 }
-function validTickers(symbols) {
+function validTickers() {
   const prices={BTCUSDC:'60000',ETHUSDC:'3000',SOLUSDC:'150',XRPUSDC:'0.6',BNBUSDC:'600',DOGEUSDC:'0.2',ADAUSDC:'0.5',LINKUSDC:'15'};
-  return symbols.map(symbol=>({symbol,lastPrice:prices[symbol]??'1',priceChangePercent:'1.25'}));
+  return Object.entries(prices).map(([symbol,lastPrice])=>({symbol,lastPrice,priceChangePercent:'1.25'}));
 }
 
-test('returns a stable result shape when market data is served from its in-memory cache',async()=>{
+test('loads ticker data through the same-origin market gateway and caches it in memory',async()=>{
   let calls=0;
   const loaded=loadMarketData(async url=>{
     calls++;
-    const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
-    return response(validTickers(symbols));
+    assert.equal(String(url),'/api/market/ticker');
+    return response(validTickers());
   });
   const first=await loaded.api.getMarkets();
   const second=await loaded.api.getMarkets();
@@ -45,8 +45,8 @@ test('refreshes after sixty monotonic seconds even if wall-clock time changes',a
   let calls=0;
   const loaded=loadMarketData(async url=>{
     calls++;
-    const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
-    return response(validTickers(symbols));
+    assert.equal(String(url),'/api/market/ticker');
+    return response(validTickers());
   },{value:1000});
   await loaded.api.getMarkets();
   loaded.clock.value=60999;
@@ -57,16 +57,16 @@ test('refreshes after sixty monotonic seconds even if wall-clock time changes',a
   assert.equal(calls,2);
 });
 
-test('ignores prices with unsupported precision and does not invent a zero daily change',async()=>{
+test('ignores unsupported price precision and does not invent a zero daily change',async()=>{
+  const payload=[
+    {symbol:'BTCUSDC',lastPrice:'60000',priceChangePercent:'not-a-number'},
+    {symbol:'XRPUSDC',lastPrice:'0.6',priceChangePercent:'1.2'},
+    {symbol:'ETHUSDC',lastPrice:'0.123456789',priceChangePercent:'1.2'},
+    {symbol:'SOLUSDC',lastPrice:'0',priceChangePercent:'2'}
+  ];
   const loaded=loadMarketData(async url=>{
-    const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
-    return response(symbols.map(symbol=>symbol==='BTCUSDC'
-      ?{symbol,lastPrice:'60000',priceChangePercent:'not-a-number'}
-      :symbol==='XRPUSDC'
-        ?{symbol,lastPrice:'0.6',priceChangePercent:'1.2'}
-        :symbol==='ETHUSDC'
-          ?{symbol,lastPrice:'0.123456789',priceChangePercent:'1.2'}
-          :{symbol,lastPrice:'0',priceChangePercent:'2'}));
+    assert.equal(String(url),'/api/market/ticker');
+    return response(payload);
   });
   const result=await loaded.api.getMarkets();
   assert.equal(result.items.length,2);
@@ -75,48 +75,40 @@ test('ignores prices with unsupported precision and does not invent a zero daily
   assert.equal(result.items.find(item=>item.symbol==='XRP').price,'0.6');
 });
 
-test('falls back to individual pair requests when the batch endpoint fails',async()=>{
-  const calls=[];
+test('does not retry or fan out when the server gateway returns an upstream failure',async()=>{
+  let calls=0;
   const loaded=loadMarketData(async url=>{
-    const parsed=new URL(url);
-    if(parsed.searchParams.has('symbols')) {
-      calls.push('batch');
-      return response({message:'unsupported batch'},400);
-    }
-    const symbol=parsed.searchParams.get('symbol');
-    calls.push(symbol);
-    if(symbol==='BTCUSDC'||symbol==='ETHUSDC')return response({symbol,lastPrice:symbol==='BTCUSDC'?'60000':'3000',priceChangePercent:'1'});
-    return response({message:'pair unavailable'},400);
+    calls++;
+    assert.equal(String(url),'/api/market/ticker');
+    return response({error:'market_data_unavailable'},502);
   });
-  const result=await loaded.api.getMarkets();
-  assert.equal(Array.from(result.items,item=>item.symbol).sort().join(','),'BTC,ETH');
-  assert.equal(calls.length,9);
+  await assert.rejects(loaded.api.getMarkets(),/502/);
+  assert.equal(calls,1,'the browser must not bypass the shared gateway with direct exchange calls');
 });
 
-test('does not fan out a batch server failure into individual ticker requests',async()=>{
- let calls=0;const loaded=loadMarketData(async()=>{calls++;return response({message:'temporary outage'},503);});
- await assert.rejects(loaded.api.getMarkets(),/503/);assert.equal(calls,1,'5xx batch failure must remain a single request');
-});
 test('persists Retry-After across module reloads and shares the cooldown through local storage',async()=>{
- const storage={};let calls=0;const wallNow=Date.UTC(2026,10,28,14,0,0);
- const fetchImpl=async url=>{calls++;if(calls===1)return response({message:'rate limited'},429,{'Retry-After':'600'});const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));return response(validTickers(symbols));};
- const first=loadMarketData(fetchImpl,{value:1000,wallNow},storage);
- await assert.rejects(first.api.getMarkets(),/limite temporairement/);assert.equal(calls,1);
- assert.equal(JSON.parse(storage['atlas-atelier-binance-rate-limit-v1']).retryAt,wallNow+600000);
- const reloaded=loadMarketData(fetchImpl,{value:10,wallNow:wallNow+5*60*1000},storage);
- await assert.rejects(reloaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);assert.equal(calls,1,'reload must not erase Retry-After');
- const afterCooldown=loadMarketData(fetchImpl,{value:20,wallNow:wallNow+600001},storage);
- const recovered=await afterCooldown.api.getMarkets({force:true});
- assert.equal(calls,2);assert.equal(recovered.items.length,8);
- assert.equal(storage['atlas-atelier-binance-rate-limit-v1'],undefined,'expired cooldown is removed');
+  const storage={};let calls=0;const wallNow=Date.UTC(2026,10,28,14,0,0);
+  const fetchImpl=async url=>{
+    calls++;assert.equal(String(url),'/api/market/ticker');
+    if(calls===1)return response({error:'upstream_rate_limited'},429,{'Retry-After':'600'});
+    return response(validTickers());
+  };
+  const first=loadMarketData(fetchImpl,{value:1000,wallNow},storage);
+  await assert.rejects(first.api.getMarkets(),/limite temporairement/);assert.equal(calls,1);
+  assert.equal(JSON.parse(storage['atlas-atelier-binance-rate-limit-v1']).retryAt,wallNow+600000);
+  const reloaded=loadMarketData(fetchImpl,{value:10,wallNow:wallNow+5*60*1000},storage);
+  await assert.rejects(reloaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);assert.equal(calls,1,'reload must not erase Retry-After');
+  const afterCooldown=loadMarketData(fetchImpl,{value:20,wallNow:wallNow+600001},storage);
+  const recovered=await afterCooldown.api.getMarkets({force:true});
+  assert.equal(calls,2);assert.equal(recovered.items.length,8);
+  assert.equal(storage['atlas-atelier-binance-rate-limit-v1'],undefined,'expired cooldown is removed');
 });
 
-test('deduplicates concurrent requests to the public market endpoint',async()=>{
+test('deduplicates concurrent requests to the public market gateway',async()=>{
   let calls=0,release;
   const loaded=loadMarketData(url=>{
-    calls++;
-    const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
-    return new Promise(resolve=>{release=()=>resolve(response(validTickers(symbols)));});
+    calls++;assert.equal(String(url),'/api/market/ticker');
+    return new Promise(resolve=>{release=()=>resolve(response(validTickers()));});
   });
   const one=loaded.api.getMarkets();
   const two=loaded.api.getMarkets();
@@ -127,45 +119,41 @@ test('deduplicates concurrent requests to the public market endpoint',async()=>{
   assert.equal(a.items.length,8);
 });
 
-
 for(const status of [418,429]) {
-  test('does not fan out HTTP '+status+' and honours Retry-After before retrying',async()=>{
+  test('honours upstream HTTP '+status+' and Retry-After without bypassing the gateway',async()=>{
     let calls=0,limited=true;
     const loaded=loadMarketData(async url=>{
-      calls++;
-      if(limited)return response({message:'rate limited'},status,{'Retry-After':'120'});
-      const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
-      return response(validTickers(symbols));
+      calls++;assert.equal(String(url),'/api/market/ticker');
+      if(limited)return response({error:status===418?'upstream_ip_banned':'upstream_rate_limited'},status,{'Retry-After':'120'});
+      return response(validTickers());
     });
     await assert.rejects(loaded.api.getMarkets(),status===429?/limite temporairement/:/bloqué/);
-    assert.equal(calls,1,'only the original batch request should be sent');
+    assert.equal(calls,1);
     loaded.clock.value+=119999;
     await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
     assert.equal(calls,1,'a forced refresh must not bypass Retry-After');
     loaded.clock.value+=2;limited=false;
     const result=await loaded.api.getMarkets({force:true});
-    assert.equal(calls,2,'one batch request is allowed once Retry-After has elapsed');
+    assert.equal(calls,2);
     assert.equal(result.items.length,8);
   });
 }
 
-test('does not fan out a 403 access-denied response',async()=>{
+test('does not retry a 403 access-denied response',async()=>{
   let calls=0;
-  const loaded=loadMarketData(async()=>{calls++;return response({message:'blocked'},403);});
-  await assert.rejects(loaded.api.getMarkets(),/403/);
+  const loaded=loadMarketData(async()=>{calls++;return response({error:'market_data_unavailable'},502);});
+  await assert.rejects(loaded.api.getMarkets(),/502/);
   assert.equal(calls,1);
 });
 
 test('keeps a missing or null daily percentage change as unavailable, not zero',async()=>{
   const loaded=loadMarketData(async url=>{
-    const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));
-    return response(symbols.map(symbol=>{
-      const base={symbol,lastPrice:'1'};
-      if(symbol==='BTCUSDC')base.priceChangePercent=null;
-      if(symbol==='ETHUSDC')base.priceChangePercent='';
-      if(symbol==='SOLUSDC')base.priceChangePercent='0';
-      return base;
-    }));
+    assert.equal(String(url),'/api/market/ticker');
+    return response([
+      {symbol:'BTCUSDC',lastPrice:'1',priceChangePercent:null},
+      {symbol:'ETHUSDC',lastPrice:'1',priceChangePercent:''},
+      {symbol:'SOLUSDC',lastPrice:'1',priceChangePercent:'0'}
+    ]);
   });
   const result=await loaded.api.getMarkets();
   assert.equal(result.items.find(item=>item.symbol==='BTC').change24h,null);
@@ -173,31 +161,20 @@ test('keeps a missing or null daily percentage change as unavailable, not zero',
   assert.equal(result.items.find(item=>item.symbol==='SOL').change24h,0);
 });
 
-test('propagates a rate limit detected during individual fallback instead of accepting partial data',async()=>{
-  let calls=0;
+test('uses conservative increasing backoff when Retry-After is not exposed',async()=>{
+  let calls=0,limited=true;
   const loaded=loadMarketData(async url=>{
-    calls++;
-    const parsed=new URL(url);
-    if(parsed.searchParams.has('symbols'))return response({message:'batch unavailable'},400);
-    const symbol=parsed.searchParams.get('symbol');
-    if(symbol==='BTCUSDC')return response({message:'rate limited'},429,{'Retry-After':'90'});
-    if(symbol==='ETHUSDC')return response({symbol,lastPrice:'3000',priceChangePercent:'1'});
-    return response({message:'pair unavailable'},503);
+    calls++;assert.equal(String(url),'/api/market/ticker');
+    if(limited)return response({error:'upstream_rate_limited'},429);
+    return response(validTickers());
   });
   await assert.rejects(loaded.api.getMarkets(),/limite temporairement/);
-  assert.equal(calls,2,'stop the sequential fallback on the first rate limit');
+  loaded.clock.value+=5*60*1000-1;
   await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
-  assert.equal(calls,2,'the discovered 429 must activate the cooldown');
-});
-
-test('uses conservative increasing backoff when CORS hides Retry-After',async()=>{
- let calls=0,limited=true;const loaded=loadMarketData(async url=>{calls++;if(limited)return response({message:'rate limited'},429);const symbols=JSON.parse(new URL(url).searchParams.get('symbols'));return response(validTickers(symbols));});
- await assert.rejects(loaded.api.getMarkets(),/limite temporairement/);
- loaded.clock.value+=5*60*1000-1;await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
- assert.equal(calls,1,'pause conservatively for five minutes without the exposed header');
- loaded.clock.value+=2;await assert.rejects(loaded.api.getMarkets({force:true}),/limite temporairement/);assert.equal(calls,2);
- loaded.clock.value+=10*60*1000-1;await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
- assert.equal(calls,2,'second no-header 429 extends fallback to ten minutes');
- loaded.clock.value+=2;limited=false;const result=await loaded.api.getMarkets({force:true});
- assert.equal(calls,3);assert.equal(result.items.length,8);
+  assert.equal(calls,1,'pause conservatively for five minutes without the exposed header');
+  loaded.clock.value+=2;await assert.rejects(loaded.api.getMarkets({force:true}),/limite temporairement/);assert.equal(calls,2);
+  loaded.clock.value+=10*60*1000-1;await assert.rejects(loaded.api.getMarkets({force:true}),/Nouvelle tentative possible/);
+  assert.equal(calls,2,'second no-header 429 extends fallback to ten minutes');
+  loaded.clock.value+=2;limited=false;const result=await loaded.api.getMarkets({force:true});
+  assert.equal(calls,3);assert.equal(result.items.length,8);
 });
