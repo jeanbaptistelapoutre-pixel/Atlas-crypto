@@ -1,6 +1,5 @@
 (() => {
   'use strict';
-  const BASE='https://data-api.binance.vision/api/v3';
   const DAY=86400000;
   const MAX_DAYS=1000;
   const CACHE_KEY='atlas-atelier-history-v1';
@@ -36,8 +35,10 @@
         throw error;
       }
       const payload=await response.json();
-      if(!Array.isArray(payload))throw new Error('Format de données historiques inattendu.');
-      return payload;
+      if(!payload||!Array.isArray(payload.candles))throw new Error('Format de données historiques inattendu.');
+      const updatedAt=Date.parse(payload.updatedAt);
+      if(!Number.isFinite(updatedAt))throw new Error('Horodatage de l’historique invalide.');
+      return {candles:payload.candles,updatedAt:new Date(updatedAt).toISOString()};
     } catch(error) {
       if(error.name==='AbortError')throw new Error('Le téléchargement de l’historique a dépassé le délai autorisé.');
       throw error;
@@ -91,12 +92,15 @@
     catch(error) { console.warn('Atelier : cache historique non enregistré.',error); return false; }
   }
 
-  async function fetchAssetHistory(asset,startTime,now) {
-    const url=BASE+'/klines?symbol='+encodeURIComponent(asset.pair)+'&interval=1d&startTime='+Math.floor(startTime)+'&endTime='+Math.floor(now)+'&limit='+MAX_DAYS;
-    const rows=await request(url);
-    return rows.filter(row=>Array.isArray(row)&&row.length>=7)
-      .map(row=>[Number(row[6]),String(row[4])])
+  async function fetchAssetHistory(asset,now) {
+    // The server fixes the Binance interval/limit and caches the allow-listed daily series.
+    // Client-side range filtering still preserves the portfolio's 1,000-close UTC window.
+    const url='/api/market/klines?symbol='+encodeURIComponent(asset.symbol);
+    const payload=await request(url);
+    const rows=payload.candles.filter(row=>Array.isArray(row)&&row.length===2)
+      .map(row=>[Number(row[0]),String(row[1])])
       .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(row[1])&&Number(row[1])>0);
+    return {rows,updatedAt:payload.updatedAt};
   }
 
   async function getDailyHistory(portfolio,{force=false}={}) {
@@ -139,16 +143,14 @@
       const asset=assetBySymbol[symbol];
       const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isFinite(Number(row[0]))&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))):[];
       let merged=existing.filter(row=>Number(row[0])>=rangeStart&&Number(row[0])<=now-1);
-      const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
-      const startTime=lastClose?lastClose+1:rangeStart;
       if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
         attemptedRefresh=true;
         try {
-          const fresh=await fetchAssetHistory(asset,startTime,now);
+          const fetched=await fetchAssetHistory(asset,now);
           const byTime=new Map(merged.map(row=>[Number(row[0]),row]));
-          fresh.forEach(row=>byTime.set(Number(row[0]),row));
+          fetched.rows.forEach(row=>byTime.set(Number(row[0]),row));
           merged=[...byTime.values()].sort((a,b)=>Number(a[0])-Number(b[0])).slice(-MAX_DAYS);
-          if(fresh.length)cache.lastSuccessAt=new Date().toISOString();
+          cache.lastSuccessAt=fetched.updatedAt;
         } catch(error) {
           errors.push({symbol,message:error.message,status:Number.isInteger(error.status)?error.status:null,retryAfterMs:Number.isFinite(error.retryAfterMs)?error.retryAfterMs:null});
           if(error.status===418||error.status===429)rateLimitDetected=true;
