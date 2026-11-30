@@ -179,17 +179,26 @@ function validateCachedHistoryRows(payload: unknown): boolean {
   return true;
 }
 
+function validCacheMetadata(value: unknown, now = Date.now()): value is CacheEntry {
+  if (!value || typeof value !== "object") return false;
+  const entry = value as Record<string, unknown>;
+  if (typeof entry.fetchedAt !== "string" || typeof entry.expiresAt !== "string" ||
+    typeof entry.staleUntil !== "string") return false;
+  const fetchedAt = Date.parse(entry.fetchedAt);
+  const expiresAt = Date.parse(entry.expiresAt);
+  const staleUntil = Date.parse(entry.staleUntil);
+  return Number.isFinite(fetchedAt) && fetchedAt > 0 && fetchedAt <= now &&
+    Number.isFinite(expiresAt) && expiresAt > fetchedAt &&
+    Number.isFinite(staleUntil) && staleUntil >= expiresAt &&
+    "payload" in entry;
+}
+
 async function readCache(cacheKey: string): Promise<CacheEntry | null> {
   const result = await rpc<CacheEntry | null>("market_data_cache_read", {
     p_cache_key: cacheKey,
   });
   if (result === null) return null;
-  if (!result || typeof result !== "object" || !("payload" in result) ||
-    !("fetchedAt" in result) || !("expiresAt" in result) || !("staleUntil" in result) ||
-    typeof result.fetchedAt !== "string" || !Number.isFinite(Date.parse(result.fetchedAt)) ||
-    typeof result.expiresAt !== "string" || !Number.isFinite(Date.parse(result.expiresAt)) ||
-    typeof result.staleUntil !== "string" || !Number.isFinite(Date.parse(result.staleUntil)) ||
-    Date.parse(result.expiresAt) > Date.parse(result.staleUntil)) {
+  if (!validCacheMetadata(result)) {
     console.error("market-data discarded malformed cache metadata", cacheKey);
     // A corrupt cache entry is a miss, not a database outage. The next
     // successful refresh will overwrite this key and restore a valid record.
@@ -658,6 +667,37 @@ async function authenticateUser(authorization: string | null): Promise<boolean> 
   return response.ok;
 }
 
+async function readBodyLimited(req: Request, maxBytes: number): Promise<{ text: string; tooLarge: boolean }> {
+  const reader = req.body?.getReader();
+  if (!reader) return { text: "", tooLarge: false };
+
+  const chunks: Uint8Array[] = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const result = await reader.read();
+      if (result.done) break;
+      if (!result.value) continue;
+      totalBytes += result.value.byteLength;
+      if (totalBytes > maxBytes) {
+        try { await reader.cancel(); } catch { /* the size limit already decides the response */ }
+        return { text: "", tooLarge: true };
+      }
+      chunks.push(result.value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch { /* reader may already be released */ }
+  }
+
+  const bytes = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { text: new TextDecoder("utf-8", { fatal: true }).decode(bytes), tooLarge: false };
+}
+
 async function handleRequest(req: Request): Promise<Response> {
   const origin = req.headers.get("Origin");
   const headers = corsHeaders(origin);
@@ -679,11 +719,17 @@ async function handleRequest(req: Request): Promise<Response> {
     return jsonResponse({ error: "authentication_unavailable" }, 503, headers);
   }
 
-  const contentLength = Number(req.headers.get("Content-Length") || 0);
-  if (contentLength > MAX_BODY_BYTES) return jsonResponse({ error: "request_too_large" }, 413, headers);
-  const rawBody = await req.text();
-  if (new TextEncoder().encode(rawBody).length > MAX_BODY_BYTES) {
+  const contentLengthHeader = req.headers.get("Content-Length")?.trim() ?? "";
+  if (/^[0-9]+$/.test(contentLengthHeader) && Number(contentLengthHeader) > MAX_BODY_BYTES) {
     return jsonResponse({ error: "request_too_large" }, 413, headers);
+  }
+  let rawBody: string;
+  try {
+    const bodyResult = await readBodyLimited(req, MAX_BODY_BYTES);
+    if (bodyResult.tooLarge) return jsonResponse({ error: "request_too_large" }, 413, headers);
+    rawBody = bodyResult.text;
+  } catch {
+    return jsonResponse({ error: "invalid_request_body" }, 400, headers);
   }
   let body: Record<string, unknown>;
   try {
@@ -727,4 +773,4 @@ if (import.meta.main) {
   Deno.serve(handleRequest);
 }
 
-export { handleRequest, parseHistoryRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, oldestVerifiedTimestamp };
+export { handleRequest, parseHistoryRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, oldestVerifiedTimestamp, validCacheMetadata, readBodyLimited };
