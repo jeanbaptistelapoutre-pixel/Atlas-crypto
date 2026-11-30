@@ -57,9 +57,11 @@ Les trois variables Preview sont présentes et limitées à cette branche :
 - `ATLAS_SUPABASE_PUBLISHABLE_KEY` → clé Publishable DEV ;
 - `ATLAS_SUPABASE_ENV` → `development`.
 
-Dernière Preview intégrant le point de valorisation Spot, les benchmarks facultatifs et le cercle de répartition interactif : à créer sur le HEAD `8b099cd484a4a0fc085ffa1684d8b096b9579edc` après validation CI. Elle remplacera le lien de la Preview précédente.
+Dernière Preview contenant les changements précédents : déploiement `dpl_8m43gCXqxnLNzwyGRTGXAacUihJP`, commit `2e71f8e04182db1172d344f257249d608a5d61c1`. Elle ne contient pas encore le point Spot actuel ni la répartition interactive décrits ci-dessous.
 
-Cette version ajoute :
+Le nouveau déploiement Preview sur le HEAD `8b099cd484a4a0fc085ffa1684d8b096b9579edc` (et ses mises à jour documentaires) a été demandé le 30 novembre 2026, mais Vercel a refusé la création HTTP 402 : limite gratuite `api-deployments-free-per-day` atteinte (plus de 100 déploiements API dans la journée), délai de réessai indiqué : 24 heures. Le CLI Vercel n'est pas installé dans l'environnement de travail ; aucun contournement CLI autorisé n'est disponible ici. Ne pas modifier le plan ou les paramètres de l'équipe sans décision du propriétaire. La recette visuelle attend donc une nouvelle possibilité de déploiement ou une action du propriétaire sur la limite de l'équipe.
+
+Le code, les tests et la PR restent disponibles sur la branche de développement. Cette version ajoute :
 - un instantané Spot issu exactement de la même valorisation que le tableau de bord, relié à la dernière clôture UTC par un trait en pointillés ;
 - un tooltip horodaté qui indique la même valeur totale que le tableau de bord et le P&L depuis le capital initial ; l'instantané signale explicitement les cours en cache ;
 - les séries de comparaison BTC/ETH, elles aussi prolongées par un instantané Spot lorsqu'elles sont activées ;
@@ -67,7 +69,7 @@ Cette version ajoute :
 - une palette de couleurs distinctes pour USDC et les huit actifs ;
 - une répartition interactive : survol, toucher, clic et clavier mettent en évidence une portion et affichent quantité, valeur et poids.
 
-Les contrôles automatisés valident 86 tests JavaScript, 0 échec, la syntaxe, `deno check` et `git diff --check`. Les contrôles visuels HTTP et le parcours authentifié resteront à confirmer sur le nouveau déploiement Preview.
+Les contrôles automatisés validés sur le commit `8b099cd484a4a0fc085ffa1684d8b096b9579edc` réussissent : 86 tests JavaScript, 0 échec, syntaxe, `deno check` et `git diff --check`. Les contrôles visuels HTTP et le parcours authentifié resteront à confirmer sur un nouveau déploiement Preview ; le déploiement est bloqué pour l'instant par la limite quotidienne Vercel décrite ci-dessus.
 
 ### Production — projet actif et déployé
 
