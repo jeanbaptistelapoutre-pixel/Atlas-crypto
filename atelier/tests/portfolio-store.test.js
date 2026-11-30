@@ -242,6 +242,50 @@ test('does not migrate a partially moved legacy backup into another account when
   assert.equal(JSON.stringify(loaded.store.load()),JSON.stringify(portfolio));
 });
 
+
+test('serializes simultaneous legacy backup claims across tabs so only one account receives the data',async()=>{
+  const accountA='11111111-1111-4111-8111-111111111111';
+  const accountB='22222222-2222-4222-8222-222222222222';
+  const legacyKey='atlas-atelier-portfolio-v1';
+  const ownerKey=legacyKey+':legacy-owner';
+  const accountAKey=legacyKey+':'+accountA;
+  const accountBKey=legacyKey+':'+accountB;
+  const base=loadStore();
+  const portfolio=base.engine.createPortfolio('2500');
+  const raw=JSON.stringify(portfolio);
+  const sharedValues=new Map([[legacyKey,raw]]);
+  const locks=createLockManager();
+  const tabA=loadStore({values:sharedValues,locks});
+  const tabB=loadStore({values:sharedValues,locks});
+
+  await Promise.all([
+    tabA.store.setUser(accountA),
+    tabB.store.setUser(accountB)
+  ]);
+
+  assert.equal(sharedValues.get(ownerKey),accountA,'the first lock holder claims the legacy backup');
+  assert.equal(sharedValues.get(accountAKey),raw,'the claimed account receives the legacy copy');
+  assert.equal(sharedValues.has(accountBKey),false,'a competing account never receives the same legacy copy');
+  assert.equal(sharedValues.has(legacyKey),false,'the original unscoped key is removed after successful migration');
+  assert.equal(JSON.stringify(tabA.store.load()),JSON.stringify(portfolio));
+  assert.equal(tabB.store.load(),null);
+});
+
+test('does not auto-migrate a legacy backup when inter-tab locks are unavailable',async()=>{
+  const account='11111111-1111-4111-8111-111111111111';
+  const legacyKey='atlas-atelier-portfolio-v1';
+  const portfolio=loadStore().engine.createPortfolio('2500');
+  const raw=JSON.stringify(portfolio);
+  const loaded=loadStore({seed:{[legacyKey]:raw},locks:null});
+
+  await loaded.store.setUser(account);
+
+  assert.equal(loaded.store.load(),null);
+  assert.match(loaded.store.getLoadIssue(),/verrou inter-onglets fiable/i);
+  assert.equal(loaded.values.get(legacyKey),raw,'the legacy data remains untouched');
+  assert.equal(loaded.values.has(legacyKey+':'+account),false,'no account claims the backup without an exclusive lock');
+});
+
 test('does not import one account local portfolio into a different account',async()=>{
   const loaded=loadStore();
   const accountA='11111111-1111-4111-8111-111111111111';
