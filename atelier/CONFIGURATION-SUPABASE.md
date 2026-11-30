@@ -57,9 +57,18 @@ Les trois variables Preview sont présentes et limitées à cette branche :
 - `ATLAS_SUPABASE_PUBLISHABLE_KEY` → clé Publishable DEV ;
 - `ATLAS_SUPABASE_ENV` → `development`.
 
-Dernière Preview contenant les changements précédents : déploiement `dpl_8m43gCXqxnLNzwyGRTGXAacUihJP`, commit `2e71f8e04182db1172d344f257249d608a5d61c1`. Elle ne contient pas encore le point Spot actuel ni la répartition interactive décrits ci-dessous.
+Preview disponible pour revue visuelle (déploiement `dpl_E2dKfTb4ZmV21CLqG28RTjA1EUUK`, commit `5c8bf1522bc26efa3ff3e64734d907188578482c`, état READY) :
 
-Le dernier déploiement Preview disponible reste `dpl_8m43gCXqxnLNzwyGRTGXAacUihJP` (commit `2e71f8e04182db1172d344f257249d608a5d61c1`) et ne contient pas les correctifs décrits dans cette section. Les demandes de nouveaux déploiements sur les derniers HEAD ont reçu HTTP 402 : limite gratuite Vercel `api-deployments-free-per-day` atteinte (plus de 100 déploiements API dans la journée), avec un délai de réessai indiqué de 24 heures. Le CLI Vercel n'est pas installé dans l'environnement de travail ; aucun contournement CLI n'est utilisé. Ne pas modifier le plan ou les paramètres de l'équipe sans décision du propriétaire. La recette visuelle attend une nouvelle possibilité de déploiement.
+`https://atlas-crypto-98h5ksnsv-jeanbaptistelapoutre-6483.vercel.app/atelier/`
+
+Les contrôles HTTP sur cette version confirment :
+- `/api/atelier-config` : HTTP 200, uniquement `url` et `publishableKey`, URL du projet Supabase DEV exact et clé au format Publishable ;
+- `/atelier/`, `/atelier/js/app.js` et `/atelier/atelier.css` : HTTP 200 ;
+- HTML/JS/CSS présents pour le point Spot, le graphique interactif, les comparaisons facultatives et la répartition multicolore.
+
+**Limite importante :** cette Preview est au commit `5c8bf...` et précède le correctif d'isolation des sessions cloud arrivé ensuite sur la branche. Elle peut servir à observer le graphique et le cercle, mais ne doit pas servir à valider le changement de compte, la sauvegarde en vol ou l'état final de livraison.
+
+Le déploiement exact du HEAD courant `95f5f5a4d3d4e6cffa76ab6242f086778c825444` n'est pas encore disponible. Les demandes manuelles de déploiement ont reçu HTTP 402 : limite gratuite Vercel `api-deployments-free-per-day` atteinte (plus de 100 déploiements API dans la journée ; Vercel indiquait de réessayer après 24 heures). Ne pas modifier le plan ou les paramètres de l'équipe sans décision du propriétaire.
 
 Le code, les tests et la PR restent disponibles sur la branche de développement. Cette version ajoute :
 - un instantané Spot issu exactement de la même valorisation que le tableau de bord, relié à la dernière clôture UTC par un trait en pointillés ;
