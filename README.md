@@ -33,19 +33,19 @@ L’Atelier est un espace séparé sous `atelier/`, accessible depuis la navigat
 - sauvegarde cloud Supabase associée au compte, copie locale de secours isolée par utilisateur, export/import JSON et export CSV ;
 - cours indicatifs et historique journalier provenant des endpoints publics Binance Spot ;
 - mécanisme commun de limitation des requêtes, avec persistance locale des délais 418/429 et reprise progressive ;
-- courbe de valorisation reconstruite à partir des transactions, avec benchmarks BTC/ETH sur les clôtures UTC communes.
+- historique de performance reconstruit à partir des transactions et des clôtures UTC complètes ; rendement et drawdown indisponibles avant deux clôtures complètes ; benchmarks BTC/ETH d’achat-conservation construits sur les dates UTC communes, sans interpolation.
 
 Les données de marché ne sont pas un prix d’exécution garanti. Le MVP n’émule ni la profondeur complète du carnet, ni le spread réel, ni le slippage. Les benchmarks représentent des simulations achat-conservation, pas une promesse ni une recommandation de performance.
 
 Le portefeuille est sauvegardé dans Supabase pour le compte connecté ; une copie locale de secours est isolée par identifiant utilisateur. Les écritures utilisent un contrôle de version optimiste pour détecter les modifications concurrentes. Les limites Binance sont appliquées au niveau IP : le verrouillage local protège les onglets et sessions d'un même profil, mais ne centralise pas les requêtes de plusieurs appareils ou utilisateurs partageant une IP. Une montée en charge publique nécessitera un proxy/cache serveur et une limitation centralisée. En cas de stockage local indisponible, le portefeuille reste référencé dans le cloud.
 
-**État au 29 novembre 2026 :** la Pull Request [#7](https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto/pull/7) a été fusionnée le 28 novembre 2026. Le commit `65ff7592f1b0d64208956eb60d9da55903ce7837` est sur `main` et a été déployé en Production sur [atlas-crypto-three.vercel.app](https://atlas-crypto-three.vercel.app/). La configuration Supabase DEV/PROD est séparée et l'authentification Production ainsi que la sauvegarde cloud ont fait l'objet d'une recette initiale.
+**État au 30 novembre 2026 :** les livraisons #7, #8, #9, #10, #13, #14 et #12 sont fusionnées dans `main`. La dernière fusion est la PR [#12 — lisibilité de l’historique de performance](https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto/pull/12), fusionnée en squash le 30 novembre. Le HEAD Production est `51307d0d1005e5fb7bfe2d25949d06bb1140268c` ; le déploiement Vercel `dpl_CfsB6ggTR27Y2xAZ9qQuxxPDQm6Q` est `READY`. La CI de `main` a exécuté 90 tests avec 0 échec. La séparation des projets Supabase DEV/Production est conservée. Le contrôle final de lecture du portefeuille Production après cette dernière livraison reste à effectuer manuellement, sans opération destructive.
 
 ## Atelier Atlas — authentification et sauvegarde cloud
 
 La livraison de l'authentification et de la synchronisation cloud est intégrée à main depuis la fusion de la PR #7. Le navigateur récupère la configuration via /api/atelier-config ; les variables Vercel distinguent le projet Supabase de développement (Preview ciblée) et celui de Production.
 
-Le portefeuille cloud est associé au compte authentifié. Les fonctions RPC utilisent auth.uid() pour identifier le propriétaire et appliquent un contrôle de version optimiste afin d'éviter l'écrasement silencieux d'une sauvegarde plus récente. Une copie locale de secours, isolée par identifiant utilisateur, reste disponible.
+Le portefeuille cloud est associé au compte authentifié. Les fonctions RPC utilisent auth.uid() pour identifier le propriétaire et appliquent un contrôle de version optimiste afin d'éviter l'écrasement silencieux d'une sauvegarde plus récente. Une copie locale de secours, isolée par identifiant utilisateur, reste disponible. Si le navigateur bloque totalement localStorage, l'initialisation du portefeuille cloud continue ; seule la copie locale de secours devient indisponible et l'interface l'indique.
 
 La recette DEV multi-comptes a vérifié la séparation des profils et portefeuilles. Une recette initiale Production a également validé l'inscription/connexion et la persistance du portefeuille. Le détail des environnements, migrations, avertissements de sécurité et contrôles est documenté dans atelier/CONFIGURATION-SUPABASE.md.
 
@@ -87,13 +87,16 @@ Le dépôt GitHub est relié à Vercel. La branche `main` alimente la Production
 - Atelier : https://atlas-crypto-three.vercel.app/atelier/
 - Laboratoire : https://atlas-crypto-three.vercel.app/laboratoire-bitcoin.html
 - Dépôt : https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto
-- PR #7 : livraison initiale de l'Atelier, fusionnée le 28 novembre 2026.
-- PR #8 : documentation Supabase/Production, fusionnée le 29 novembre.
-- PR #9 : limitation des requêtes historiques après HTTP 418/429, fusionnée le 29 novembre et déployée.
-- PR #10 : récupération de l'interface après échec Supabase/réseau pendant la déconnexion, fusionnée le 29 novembre et déployée.
-- HEAD Production vérifié après ces fusions : `2ad808ea2a315a76b7ae58dec7c9d870f4887644`, déploiement Vercel READY.
-- Aucun problème runtime n'a été remonté par le contrôle Vercel sur l'heure suivant les derniers déploiements.
-- PR #12 (graphique de performance) : ouverte en brouillon ; 89 tests réussis, Preview Vercel READY et ciblée sur Supabase DEV. La validation visuelle des nouveaux repères de maturité et du responsive reste à terminer.
-- PR #11 est fermée et remplacée par la PR #12 ; aucun changement de code n'a été perdu lors de la remise à jour de sa branche.
+- PR #7 : livraison initiale de l'Atelier, fusionnée.
+- PR #8 : documentation et configuration Supabase/Production, fusionnée.
+- PR #9 : gestion des limitations Binance HTTP 418/429 sur l'historique, fusionnée.
+- PR #10 : récupération de l'interface après erreurs Supabase/réseau pendant la déconnexion, fusionnée.
+- PR #13 : synchronisation de la documentation après les correctifs Binance et Auth, fusionnée.
+- PR #14 : initialisation cloud maintenue lorsque le stockage local du navigateur est bloqué, fusionnée.
+- PR #12 : maturité de l'historique et lisibilité du graphique de performance, fusionnée le 30 novembre 2026.
+- HEAD Production : `51307d0d1005e5fb7bfe2d25949d06bb1140268c` ; déploiement Vercel `dpl_CfsB6ggTR27Y2xAZ9qQuxxPDQm6Q`, état `READY`.
+- CI de la PR #12 et CI après fusion sur `main` : 90 tests réussis, 0 échec ; syntaxe JavaScript et `git diff --check` validés.
+- Preview DEV finale de la PR #12 : déploiement READY sur le commit `f75a66b75076418fa8eb85484d66fdc8bc7aa768`. Le rendu desktop/mobile avait été validé sur le code d'interface avant la synchronisation, qui n'a pas modifié ces fichiers.
+- Le contrôle Vercel après livraison n'a remonté aucune erreur Runtime sur la fenêtre de 30 minutes observée.
 
-Avant d'ouvrir largement les inscriptions à l'Atelier, configurer un SMTP personnalisé et vérifier le domaine d'envoi. Les limites Binance restent également à traiter avant une montée en charge : les appels de marché instantanés sont encore lancés depuis le navigateur et ne bénéficient pas d'une limitation centralisée à l'échelle de plusieurs utilisateurs partageant une IP.
+Avant d'ouvrir largement les inscriptions à l'Atelier, renforcer d'abord la validation comptable côté serveur des portefeuilles RPC sur DEV, puis préparer une livraison Production séparée. Configurer également un SMTP personnalisé avec domaine d'envoi vérifié et développer un proxy/cache de marché avec limitation centralisée avant une montée en charge : les appels de marché restent actuellement effectués depuis le navigateur.
