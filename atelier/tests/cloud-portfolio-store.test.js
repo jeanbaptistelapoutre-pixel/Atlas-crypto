@@ -26,8 +26,13 @@ function loadCloud({localPortfolio=null,remote=null,failSave=null,failDelete=nul
     }
     if(name==='delete_my_portfolio'){
       if(failDelete)return {data:null,error:failDelete};
+      if(remoteRecord?.deleted===true) {
+        return {data:{deleted:true,version,updated_at:remoteRecord.updated_at},error:null};
+      }
       if(args.p_expected_version!==version)return {data:null,error:{code:'40001',message:'portfolio_version_conflict'}};
-      remoteRecord=null;version=0;return {data:{deleted:true},error:null};
+      version++;
+      remoteRecord={deleted:true,version,updated_at:'2026-11-30T22:30:00Z'};
+      return {data:{deleted:true,version,updated_at:remoteRecord.updated_at},error:null};
     }
     return {data:null,error:{message:'unknown rpc'}};
   }};
@@ -73,15 +78,15 @@ test('does not change the local recovery copy when a cloud write fails',async()=
   assert.equal(loaded.getLocal().cashMicro,'10000000000');
 });
 
-test('deletes the cloud portfolio and local recovery copy after version validation',async()=>{
+test('deletes the cloud portfolio through a versioned tombstone and clears the local copy',async()=>{
   const remote={payload:sample,version:3,updated_at:'2026-11-28T12:00:00Z'};
   const loaded=loadCloud({localPortfolio:sample,remote});
   await loaded.api.initialize(loaded.client,account);
   const result=await loaded.api.remove();
   assert.equal(result.deleted,true);
-  assert.equal(loaded.getRemote(),null);
+  assert.deepEqual(loaded.getRemote(),{deleted:true,version:4,updated_at:'2026-11-30T22:30:00Z'});
   assert.equal(loaded.getLocal(),null);
-  assert.equal(loaded.api.getState().version,0);
+  assert.equal(loaded.api.getState().version,4);
 });
 test('confirms cloud deletion when local cleanup fails and reports the recoverable-copy warning',async()=>{
   const remote={payload:sample,version:3,updated_at:'2026-11-28T12:00:00Z'};
@@ -95,10 +100,46 @@ test('confirms cloud deletion when local cleanup fails and reports the recoverab
   assert.equal(result.deleted,true);
   assert.equal(result.localCleared,false);
   assert.match(result.localWarning,/Storage access denied/);
-  assert.equal(loaded.getRemote(),null);
+  assert.equal(loaded.getRemote().deleted,true);
   assert.equal(loaded.getLocal().cashMicro,'10000000000');
-  assert.equal(loaded.api.getState().version,0);
+  assert.equal(loaded.api.getState().version,4);
   assert.match(loaded.api.getState().localCopyWarning,/Storage access denied/);
+});
+
+test('a cloud deletion tombstone blocks an old local backup on another device',async()=>{
+  const staleLocal={...sample,cashMicro:'7500000000'};
+  const remoteDeletion={deleted:true,version:9,updated_at:'2026-11-30T22:30:00Z'};
+  const loaded=loadCloud({localPortfolio:staleLocal,remote:remoteDeletion});
+  const result=await loaded.api.initialize(loaded.client,account);
+  assert.equal(result.source,'cloud-deleted');
+  assert.equal(result.portfolio,null);
+  assert.equal(result.version,9);
+  assert.equal(loaded.getLocal(),null);
+  assert.equal(loaded.getRemote().deleted,true);
+  assert.equal(loaded.calls.some(call=>call.name==='save_my_portfolio'),false);
+});
+
+test('a new portfolio explicitly reactivates a deleted cloud row with its tombstone version',async()=>{
+  const remoteDeletion={deleted:true,version:9,updated_at:'2026-11-30T22:30:00Z'};
+  const loaded=loadCloud({remote:remoteDeletion});
+  const opened=await loaded.api.initialize(loaded.client,account);
+  assert.equal(opened.source,'cloud-deleted');
+  const recreated={...sample,cashMicro:'25000000000'};
+  const saved=await loaded.api.save(recreated);
+  assert.equal(saved.version,10);
+  assert.equal(loaded.getRemote().deleted,undefined);
+  assert.equal(loaded.getRemote().version,10);
+  assert.equal(loaded.getRemote().payload.cashMicro,'25000000000');
+  assert.equal(loaded.getLocal().cashMicro,'25000000000');
+});
+
+test('deletes even when the cloud row never existed, creating a shared tombstone',async()=>{
+  const loaded=loadCloud({localPortfolio:null,remote:null});
+  await loaded.api.initialize(loaded.client,account);
+  const result=await loaded.api.remove();
+  assert.equal(result.deleted,true);
+  assert.deepEqual(loaded.getRemote(),{deleted:true,version:1,updated_at:'2026-11-30T22:30:00Z'});
+  assert.equal(loaded.api.getState().version,1);
 });
 
 test('preserves the local portfolio when cloud deletion fails or conflicts',async()=>{
