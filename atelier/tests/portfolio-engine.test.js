@@ -550,7 +550,7 @@ test('current benchmark Spot point rejects zero, malformed prices, capital and t
   assert.equal(engine.buildCurrentBenchmarkPoint('0','40000','50000',timestamp),null);
   assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','invalid','50000',timestamp),null);
   assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','50000','invalid'),null);
-  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','50000',timestamp+60_000),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','50000',Date.now()+60_000),null);
 });
 
 test('treats a non-finite Spot reference as an incomplete valuation instead of contaminating portfolio totals',()=>{
@@ -568,11 +568,12 @@ test('excludes non-finite numeric prices from daily and benchmark history',()=>{
   const firstClose=Date.UTC(2026,10,27,23,59,59,999);
   const secondClose=Date.UTC(2026,10,28,23,59,59,999);
   let portfolio=engine.createPortfolio('10000');
-  portfolio.createdAt=new Date(firstClose-DAY_MS*2).toISOString();
+  const dayMs=86400000;
+  portfolio.createdAt=new Date(firstClose-dayMs*2).toISOString();
   portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','1000','60000')).portfolio;
   const history=engine.buildDailyPerformance(portfolio,{
     BTC:[[firstClose,'9'.repeat(400)],[secondClose,'61000']]
-  },firstClose-DAY_MS*2);
+  },firstClose-dayMs*2);
   assert.equal(history.some(point=>point.kind==='daily-close'&&point.timestamp===firstClose),false);
   assert.equal(history.some(point=>point.kind==='daily-close'&&point.timestamp===secondClose),true);
   const benchmark=engine.buildBenchmarkPerformance(history,{
