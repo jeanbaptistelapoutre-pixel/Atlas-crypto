@@ -9,6 +9,7 @@ declare
   v_lock jsonb;
   v_released boolean;
   v_token uuid;
+  v_contended jsonb;
 begin
   if has_function_privilege('anon','public.market_data_cache_read(text)','EXECUTE')
     or has_function_privilege('authenticated','public.market_data_cache_read(text)','EXECUTE')
@@ -38,6 +39,13 @@ begin
   end if;
   v_token := (v_lock->>'token')::uuid;
 
+  v_contended := public.market_data_acquire_upstream_slot(20000);
+  if coalesce((v_contended->>'acquired')::boolean, true)
+    or v_contended->>'reason' is distinct from 'lease_busy'
+    or coalesce((v_contended->>'retryAfterMs')::bigint, 0) <= 0 then
+    raise exception 'market cache test failed: active lease contention reason was not reported';
+  end if;
+
   v_released := public.market_data_release_upstream_slot(v_token, 200, null, 250);
   if v_released is not true then
     raise exception 'market cache test failed: shared upstream lock could not be released';
@@ -50,7 +58,33 @@ begin
     raise exception 'market cache test failed: minimum upstream spacing was not stored';
   end if;
 
-  raise notice 'Market-data cache read/write, service-role ACL and upstream lease lifecycle tests passed.';
+  v_contended := public.market_data_acquire_upstream_slot(20000);
+  if coalesce((v_contended->>'acquired')::boolean, true)
+    or v_contended->>'reason' is distinct from 'spacing'
+    or coalesce((v_contended->>'retryAfterMs')::bigint, 0) <= 0 then
+    raise exception 'market cache test failed: normal request spacing reason was not reported';
+  end if;
+
+  perform pg_catalog.pg_sleep(0.3);
+  v_lock := public.market_data_acquire_upstream_slot(20000);
+  if coalesce((v_lock->>'acquired')::boolean, false) is not true then
+    raise exception 'market cache test failed: upstream slot was not available after the spacing interval';
+  end if;
+  v_token := (v_lock->>'token')::uuid;
+
+  v_released := public.market_data_release_upstream_slot(v_token, 429, 60000, 250);
+  if v_released is not true then
+    raise exception 'market cache test failed: rate-limit lease could not be released';
+  end if;
+
+  v_contended := public.market_data_acquire_upstream_slot(20000);
+  if coalesce((v_contended->>'acquired')::boolean, true)
+    or v_contended->>'reason' is distinct from 'cooldown'
+    or coalesce((v_contended->>'retryAfterMs')::bigint, 0) < 60000 then
+    raise exception 'market cache test failed: 429 cooldown reason was not reported';
+  end if;
+
+  raise notice 'Market-data cache read/write, RPC ACL, lease busy/spacing reasons and 429 cooldown tests passed.';
 end;
 $tests$;
 
