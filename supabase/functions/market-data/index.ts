@@ -244,6 +244,12 @@ async function releaseSlot(
   });
 }
 
+function oldestVerifiedTimestamp(current: string | null, candidate: string | null): string | null {
+  if (!candidate || !Number.isFinite(Date.parse(candidate)) || Date.parse(candidate) > Date.now()) return current;
+  if (!current || !Number.isFinite(Date.parse(current)) || Date.parse(candidate) < Date.parse(current)) return candidate;
+  return current;
+}
+
 function cacheFresh(entry: CacheEntry | null, now = Date.now()): boolean {
   return !!entry && Date.parse(entry.expiresAt) > now;
 }
@@ -574,7 +580,7 @@ async function getHistory(
     if (!force && cacheFresh(entry) && !needsBackfill && (rows.length > 0 || emptyRangeIsRecent)) {
       candlesBySymbol[symbol] = rows.filter((row) => row[0] >= requestedStart);
       sources[symbol] = "hit";
-      if (!newestFetchedAt || Date.parse(entry!.fetchedAt) > Date.parse(newestFetchedAt)) newestFetchedAt = entry!.fetchedAt;
+      newestFetchedAt = oldestVerifiedTimestamp(newestFetchedAt, entry!.fetchedAt);
       continue;
     }
 
@@ -609,9 +615,7 @@ async function getHistory(
       rows = result.value.rows;
       candlesBySymbol[symbol] = rows.filter((row) => row[0] >= requestedStart);
       sources[symbol] = result.cacheHit ? "waited-cache-hit" : "refreshed";
-      newestFetchedAt = !newestFetchedAt || result.value.fetchedAt > newestFetchedAt
-        ? result.value.fetchedAt
-        : newestFetchedAt;
+      newestFetchedAt = oldestVerifiedTimestamp(newestFetchedAt, result.value.fetchedAt);
       if (!result.cacheHit) latestCheckAt = new Date().toISOString();
     } catch (error) {
       if (error instanceof MarketDataServiceError) throw error;
@@ -723,4 +727,4 @@ if (import.meta.main) {
   Deno.serve(handleRequest);
 }
 
-export { handleRequest, parseHistoryRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows };
+export { handleRequest, parseHistoryRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, oldestVerifiedTimestamp };
