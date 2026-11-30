@@ -53,6 +53,8 @@ jobs:
           deno-version: v2.9.8
       - name: Check market-data Edge Function types
         run: deno check supabase/functions/market-data/index.ts
+      - name: Test market-data Edge Function behavior
+        run: deno test --allow-env supabase/functions/market-data/index.test.ts
       - name: Check patch whitespace
         shell: bash
         run: |
