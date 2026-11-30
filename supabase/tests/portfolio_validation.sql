@@ -19,6 +19,7 @@ declare
   v_user_id uuid;
   v_rpc_result jsonb;
   v_test_portfolio_key text := 'validation-rpc-test-20261130';
+  v_empty_delete_key text := 'empty-delete-test-20261130';
   v_error_message text;
   v_deleted_at timestamptz;
   v_tombstone_payload jsonb;
@@ -348,7 +349,42 @@ begin
     raise exception 'portfolio validation test failed: reactivated portfolio was not returned as active';
   end if;
 
-  raise notice 'Portfolio accounting validation tests passed; DEV portfolio tombstone, scrub, reactivation and version checks passed.';
+  -- Retrying a delete with the previous version is safe if the first response
+  -- was lost after the database committed the tombstone.
+  v_rpc_result := public.delete_my_portfolio(4, v_test_portfolio_key);
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '5' then
+    raise exception 'portfolio validation test failed: retry did not acknowledge the committed tombstone';
+  end if;
+
+  -- Deleting a portfolio that has never been saved to the cloud must still
+  -- create a shared tombstone to block stale local-only copies on other devices.
+  if exists (
+    select 1 from public.user_portfolios p
+    where p.user_id = v_user_id and p.portfolio_key = v_empty_delete_key
+  ) then
+    raise exception 'portfolio validation test failed: empty-delete test key is already in use';
+  end if;
+
+  v_rpc_result := public.delete_my_portfolio(0, v_empty_delete_key);
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '1' then
+    raise exception 'portfolio validation test failed: delete-without-cloud-row did not create a version-1 tombstone';
+  end if;
+
+  v_rpc_result := public.get_my_portfolio(v_empty_delete_key);
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '1'
+    or v_rpc_result ? 'payload' then
+    raise exception 'portfolio validation test failed: empty-key deletion tombstone was not returned correctly';
+  end if;
+
+  v_rpc_result := public.save_my_portfolio(v_empty, 1, v_empty_delete_key);
+  if v_rpc_result->>'version' is distinct from '2' then
+    raise exception 'portfolio validation test failed: empty-key tombstone could not be reactivated';
+  end if;
+
+  raise notice 'Portfolio accounting validation tests passed; DEV portfolio tombstone, retry, scrub, reactivation and empty-row deletion checks passed.';
 end;
 $tests$;
 
