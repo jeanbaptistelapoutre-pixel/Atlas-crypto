@@ -194,8 +194,8 @@ test('filters zero and unsafe historical close values from fresh responses',asyn
   const loaded=loadHistory({
     now,
     fetchImpl:async()=>response([
-      [1,0,0,0,'0',0,now-DAY+1],
-      [1,0,0,0,'0.00000001',0,now-DAY]
+      [now-DAY+1,'0'],
+      [now-DAY,'0.00000001']
     ],200)
   });
   const result=await loaded.api.getDailyHistory(portfolio(createdAt));
@@ -204,7 +204,7 @@ test('filters zero and unsafe historical close values from fresh responses',asyn
 });
 
 
-test('requests the full 1,000 completed UTC closes without spending the limit on today\'s unfinished candle',async()=>{
+test('requests the shared daily endpoint once per asset and leaves interval and limit under server control',async()=>{
   const now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-1500*DAY).toISOString();
   const requested=[];
@@ -217,12 +217,12 @@ test('requests the full 1,000 completed UTC closes without spending the limit on
   });
   await assert.rejects(loaded.api.getDailyHistory(portfolio(createdAt)),/Aucune clôture journalière/);
   assert.equal(requested.length,2,'one history request per BTC and ETH benchmark');
-  const expectedStart=Math.floor(now/DAY)*DAY-1000*DAY;
-  for(const url of requested) {
-    assert.equal(Number(url.searchParams.get('startTime')),expectedStart);
-    assert.equal(Number(url.searchParams.get('limit')),1000);
-    assert.equal(url.searchParams.get('interval'),'1d');
-  }
+  assert.deepEqual(requested.sort(),[
+    '/api/market/klines?symbol=BTC',
+    '/api/market/klines?symbol=ETH'
+  ]);
+  // The client cannot change Binance interval, range, or result limit.
+  // The same-origin server endpoint fixes 1d / 1000 and the CDN shares its response.
 });
 
 test('stops the historical request sequence immediately after the first HTTP 429 response',async()=>{
@@ -232,14 +232,14 @@ test('stops the historical request sequence immediately after the first HTTP 429
   const loaded=loadHistory({
     now,
     fetchImpl:async url=>{
-      const symbol=new URL(url).searchParams.get('symbol');
+      const symbol=new URL(url,'https://atlas.test').searchParams.get('symbol');
       requested.push(symbol);
-      if(symbol==='BTCUSDC')return response({message:'limited'},429,{'Retry-After':'300'});
+      if(symbol==='BTC')return response({error:'upstream_rate_limited'},429,{'Retry-After':'300'});
       return response([],200);
     }
   });
   await assert.rejects(loaded.api.getDailyHistory(portfolio(createdAt),{force:true}),/limite temporairement/);
-  assert.deepEqual(requested,['BTCUSDC'],'the ETH request must not be sent after BTC returns 429');
+  assert.deepEqual(requested,['BTC'],'the ETH request must not be sent after BTC returns 429');
   const shared=JSON.parse(loaded.storage['atlas-atelier-binance-rate-limit-v1']);
   assert.equal(shared.status,429);
   assert.equal(shared.retryAt,now+300000);
