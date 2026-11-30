@@ -55,7 +55,7 @@ test('sanitizes the history cache: sorts closes, deduplicates timestamps and rej
     }
   };
   let calls=0;
-  const loaded=loadHistory({now,initialStorage:{[key]:JSON.stringify(seed)},fetchImpl:async()=>{calls++;return {ok:true,status:200,json:async()=>[]};}});
+  const loaded=loadHistory({now,initialStorage:{[key]:JSON.stringify(seed)},fetchImpl:async()=>{calls++;return {ok:true,status:200,json:async()=>({candles:[],updatedAt:'2026-11-28T13:59:59.000Z',source:'Binance Spot · clôtures journalières UTC'})};}});
   const result=await loaded.api.getDailyHistory(portfolio(createdAt));
   assert.equal(calls,0);
   assert.deepEqual(Array.from(result.candlesBySymbol.BTC,row=>[row[0],row[1]]),[[close0,'0.12345678'],[close1,'60000'],[close2,'62000']]);
@@ -78,7 +78,7 @@ test('retries an incomplete historical fetch after five minutes instead of waiti
   const loaded=loadHistory({
     now,
     initialStorage:{[key]:JSON.stringify(seed)},
-    fetchImpl:async()=>{calls++;return {ok:true,status:200,json:async()=>[]};}
+    fetchImpl:async()=>{calls++;return {ok:true,status:200,json:async()=>({candles:[],updatedAt:'2026-11-28T13:59:59.000Z',source:'Binance Spot · clôtures journalières UTC'})};}
   });
   const cached=await loaded.api.getDailyHistory(portfolio(createdAt));
   assert.equal(calls,0,'a recent failed check is not retried on every page load');
@@ -89,7 +89,7 @@ test('retries an incomplete historical fetch after five minutes instead of waiti
   const refreshed=loadHistory({
     now,
     initialStorage:loaded.storage,
-    fetchImpl:async()=>{calls++;return {ok:true,status:200,json:async()=>[]};}
+    fetchImpl:async()=>{calls++;return {ok:true,status:200,json:async()=>({candles:[],updatedAt:'2026-11-28T13:59:59.000Z',source:'Binance Spot · clôtures journalières UTC'})};}
   });
   const result=await refreshed.api.getDailyHistory(portfolio(createdAt));
   assert.equal(calls,2,'BTC and ETH are rechecked after the retry interval');
