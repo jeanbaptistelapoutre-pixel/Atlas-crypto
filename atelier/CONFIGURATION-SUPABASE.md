@@ -191,6 +191,20 @@ La recette initiale Production a été effectuée après la fusion : création/c
 
 Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; cela ne remplace pas encore la recette exhaustive de tous les scénarios Spot ni une recette multi-comptes Production.
 
+### Passerelle de données de marché — nouveau chantier
+
+Branche de travail : `feat/atelier-market-data-gateway` (non fusionnée à cette mise à jour).
+
+Deux routes publiques same-origin sont ajoutées :
+- `GET /api/market/ticker` : récupère un batch fixe des huit paires USDC, nettoie les prix et les variations 24 h, puis applique `Vercel-CDN-Cache-Control: public, s-maxage=20, stale-while-revalidate=40`.
+- `GET /api/market/klines?symbol=BTC` : accepte exclusivement un symbole de la liste autorisée, fixe côté serveur `interval=1d` et `limit=1000`, ne laisse pas le navigateur choisir une plage arbitraire et applique un cache CDN de 30 minutes avec une heure de stale-while-revalidate.
+
+Le navigateur utilise ces deux routes same-origin ; il ne contacte plus directement `data-api.binance.vision`. Les réponses d'erreur sont `no-store`, les erreurs 418/429 et `Retry-After` sont propagées, les délais de requête sont bornés et les payloads sont filtrés avant d'être renvoyés au client.
+
+**Limite connue à ne pas masquer :** le cache CDN Vercel réduit les appels redondants mais son cache est régional. Il ne s'agit pas d'un compteur global distribué ou d'un token bucket commun à tous les points de présence. Aucun Redis/Vercel KV n'est installé pour ce chantier. Les réponses 418/429 seront surveillées ; une limitation globale dédiée ne sera ajoutée que si les mesures l'exigent.
+
+Périmètre : aucun accès Supabase n'est requis par ces routes publiques ; aucune donnée de portefeuille ou donnée personnelle ne passe par le cache marché. Les migrations Supabase et les variables Production ne sont pas concernées.
+
 ### Vercel et qualité
 
 - Production après nettoyage de `main` : commit `c2c5004a03464d451d2d1cf67fc8e08aa600709f`, déploiement `dpl_v888KpBiy5ytDAj98VS8g85NAUGi`, état `READY`. Le delta net de fichiers par rapport au HEAD précédent `ca7b49b...` est vide ; le fichier de migration DEV temporairement commité a été supprimé avant le déploiement final.
@@ -218,7 +232,7 @@ Priorités de consolidation :
 1. **Validation comptable côté serveur sur DEV — terminée** : les migrations `20261130163811` et `20261130165535` sont appliquées ; la fonction interne est `STABLE`, son accès est interdit aux rôles navigateur, et les tests SQL positifs/négatifs ainsi que l'intégration de la RPC réussissent. Les portefeuilles existants sont valides et le parcours utilisateur sur Preview est confirmé. La migration Production reste une décision et une opération distinctes.
 2. **Effectuer le contrôle final de lecture du portefeuille Production après la livraison du 30 novembre** : connexion au compte existant, chargement des positions et de l'historique, sans achat, vente, suppression ni import destructif.
 3. **Poursuivre l'audit ciblé du portefeuille Spot** : données absentes ou périmées, cas limites de frais et quantités, expiration de session, erreurs réseau/Supabase, accessibilité clavier, responsive et messages d'erreur. Ne pas répéter les recettes déjà documentées sans motif technique.
-4. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les cours et l'historique Binance sont encore demandés depuis le navigateur et le verrou local ne coordonne pas les appareils partageant une IP.
+4. **Terminer la passerelle marché côté serveur** sur `feat/atelier-market-data-gateway` : valider les routes ticker/klines, les règles de paramètres autorisés, les en-têtes de cache CDN, les réponses 418/429 et la recette fonctionnelle Preview avant fusion. Le cache régional réduit les appels redondants mais ne doit pas être présenté comme un limiteur global distribué ; mesurer les réponses d'upstream et décider ensuite si un token bucket partagé est nécessaire.
 5. **Configurer un SMTP personnalisé** avec domaine d'envoi vérifié avant ouverture publique des inscriptions. Garder la confirmation e-mail activée et tester confirmation ainsi que récupération de mot de passe.
 6. **Réexaminer les protections Auth et la confidentialité** : protection contre les mots de passe compromis selon le plan, politique de confidentialité et conservation des données.
 7. **Vérifier la protection de la branche `main`** et rendre la CI obligatoire avant fusion si le plan et les paramètres du dépôt le permettent.
