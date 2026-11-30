@@ -411,7 +411,7 @@ async function getHistory(
     if (!force && cacheFresh(entry) && !needsBackfill && (rows.length > 0 || emptyRangeIsRecent)) {
       candlesBySymbol[symbol] = rows.filter((row) => row[0] >= requestedStart);
       sources[symbol] = "hit";
-      newestFetchedAt = !newestFetchedAt || entry!.fetchedAt > newestFetchedAt ? entry!.fetchedAt : newestFetchedAt;
+      if (!newestFetchedAt || Date.parse(entry!.fetchedAt) > Date.parse(newestFetchedAt)) newestFetchedAt = entry!.fetchedAt;
       continue;
     }
 
