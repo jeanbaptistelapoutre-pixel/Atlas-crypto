@@ -1,6 +1,5 @@
 (() => {
   'use strict';
-  const BASE='https://data-api.binance.vision/api/v3';
   const REFRESH_MS=60000;
   const ASSETS=[
     {symbol:'BTC',name:'Bitcoin',pair:'BTCUSDC',mark:'₿'},
@@ -83,31 +82,11 @@
     if(state){rateLimitedUntil=monotonicNow()+Math.max(0,state.retryAt-Date.now());lastRateLimitError=error;}
   }
   async function fetchBatch() {
-    const symbols=ASSETS.map(asset=>asset.pair);
-    const url=BASE+'/ticker/24hr?symbols='+encodeURIComponent(JSON.stringify(symbols));
-    let payload;
-    try {
-      payload=await fetchWithTimeout(url);
-    } catch(error) {
-      // Only a client-side batch rejection can indicate an unsupported pair combination.
-      // Network errors, timeouts, access denial and server errors must never fan out into eight requests.
-      if(error.status!==400)throw error;
-      const partial=[];
-      for(const asset of ASSETS){
-        try{
-          const ticker=await fetchWithTimeout(BASE+'/ticker/24hr?symbol='+encodeURIComponent(asset.pair)),item=normalise(ticker,asset);
-          if(item)partial.push(item);
-        }catch(itemError){
-          if([403,418,429].includes(itemError.status))throw itemError;
-          if([400,404,422].includes(itemError.status))continue;
-          throw itemError;
-        }
-      }
-      if(!partial.length)throw error;
-      return partial;
-    }
-    if(!Array.isArray(payload))throw new Error('Format de réponse inattendu de la source de marché.');
-    const byPair=new Map(payload.map(item=>[item.symbol,item]));
+    // All browsers now share one same-origin, allow-listed server endpoint.
+    // The CDN caches this public response; the browser never calls Binance directly.
+    const payload=await fetchWithTimeout('/api/market/ticker');
+    if(!Array.isArray(payload))throw new Error('Format de réponse inattendu de la passerelle de marché.');
+    const byPair=new Map(payload.filter(item=>item&&typeof item.symbol==='string').map(item=>[item.symbol,item]));
     return ASSETS.map(asset=>normalise(byPair.get(asset.pair)||{},asset)).filter(Boolean);
   }
   async function getMarkets({force=false}={}) {
