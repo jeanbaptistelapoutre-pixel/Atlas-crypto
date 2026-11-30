@@ -334,8 +334,8 @@ test('backfills the first missing UTC close even after today was already checked
   ];
   const key='atlas-atelier-history-v1';
   const seed={
-    version:1,createdAt,checkedDay:todayStart,checkedAt:now,
-    checkedWithErrors:false,lastSuccessAt:new Date(now-60_000).toISOString(),
+    version:1,createdAt,checkedDay:todayStart,checkedAt:now-6*60*1000,
+    checkedWithErrors:false,lastSuccessAt:new Date(now-6*60*1000).toISOString(),
     candles:{BTC:seedRows,ETH:seedRows.map(row=>[row[0],String(Number(row[1])/20)])}
   };
   const requests=[];
