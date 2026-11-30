@@ -194,6 +194,37 @@ test('scopes local portfolio storage to the authenticated account and migrates t
   assert.equal(loaded.store.getLoadIssue(),null);
 });
 
+
+test('does not migrate a partially moved legacy backup into another account when legacy cleanup fails',()=>{
+  const accountA='11111111-1111-4111-8111-111111111111';
+  const accountB='22222222-2222-4222-8222-222222222222';
+  const base=loadStore();
+  const portfolio=base.engine.createPortfolio('2500');
+  const legacyKey='atlas-atelier-portfolio-v1';
+  const ownerKey=legacyKey+':legacy-owner';
+  const accountAKey=legacyKey+':'+accountA;
+  const accountBKey=legacyKey+':'+accountB;
+  const raw=JSON.stringify(portfolio);
+  const loaded=loadStore({seed:{[legacyKey]:raw},failRemove:true});
+
+  // The account-scoped copy and owner marker succeed, but removing the old key fails.
+  loaded.store.setUser(accountA);
+  assert.equal(loaded.values.get(ownerKey),accountA);
+  assert.equal(loaded.values.get(accountAKey),raw);
+  assert.equal(loaded.values.get(legacyKey),raw);
+
+  // A second account must not claim the same unscoped legacy data.
+  loaded.store.setUser(accountB);
+  assert.equal(loaded.store.getStorageKey(),accountBKey);
+  assert.equal(loaded.store.load(),null);
+  assert.equal(loaded.values.has(accountBKey),false);
+  assert.equal(loaded.values.get(ownerKey),accountA);
+
+  // The original account can still recover its migrated copy.
+  loaded.store.setUser(accountA);
+  assert.equal(JSON.stringify(loaded.store.load()),JSON.stringify(portfolio));
+});
+
 test('does not import one account local portfolio into a different account',()=>{
   const loaded=loadStore();
   const accountA='11111111-1111-4111-8111-111111111111';
