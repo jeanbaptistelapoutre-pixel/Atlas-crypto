@@ -18,6 +18,9 @@ begin
     or has_function_privilege('authenticated','public.market_data_cache_write(text,jsonb,integer,integer)','EXECUTE')
     or not has_function_privilege('service_role','public.market_data_cache_read(text)','EXECUTE')
     or not has_function_privilege('service_role','public.market_data_cache_write(text,jsonb,integer,integer)','EXECUTE')
+    or has_function_privilege('anon','public.market_data_acquire_upstream_slot(integer)','EXECUTE')
+    or has_function_privilege('authenticated','public.market_data_acquire_upstream_slot(integer)','EXECUTE')
+    or not has_function_privilege('service_role','public.market_data_acquire_upstream_slot(integer)','EXECUTE')
     or has_function_privilege('anon','public.market_data_release_upstream_slot(uuid,integer,integer,integer)','EXECUTE')
     or has_function_privilege('authenticated','public.market_data_release_upstream_slot(uuid,integer,integer,integer)','EXECUTE')
     or not has_function_privilege('service_role','public.market_data_release_upstream_slot(uuid,integer,integer,integer)','EXECUTE') then
