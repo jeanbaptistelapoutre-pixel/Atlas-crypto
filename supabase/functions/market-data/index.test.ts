@@ -14,7 +14,7 @@ function assertThrows(work: () => unknown, label: string): void {
   if (!thrown) throw new Error(label + ": expected the operation to throw");
 }
 
-Deno.test("market-data cache RPC outages return controlled 503 responses for tickers and history", async () => {
+Deno.test("market-data handles cache outages and validates cached/request payloads", async () => {
   const keys = ["SUPABASE_URL", "SUPABASE_SECRET_KEYS"] as const;
   const previous = new Map<string, string | undefined>(
     keys.map((key) => [key, Deno.env.get(key)]),
@@ -26,7 +26,9 @@ Deno.test("market-data cache RPC outages return controlled 503 responses for tic
   Deno.env.set("SUPABASE_SECRET_KEYS", JSON.stringify({ default: "sb_secret_unit_test" }));
 
   try {
-    const { handleRequest } = await import("./index.ts");
+    const { handleRequest, validateCachedTickers, cachePayloadRows, parseHistoryRequest } =
+      await import("./index.ts");
+
     globalThis.fetch = (async (input: RequestInfo | URL) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url.endsWith("/auth/v1/user")) {
@@ -77,6 +79,31 @@ Deno.test("market-data cache RPC outages return controlled 503 responses for tic
     assertEquals(historyResponse.status, 503, "history status on cache outage");
     assertEquals(historyBody.error, "market_data_service_unavailable", "history error code");
     assertEquals(cacheReadCalls, 2, "cache RPC attempts");
+
+    const fetchedAt = new Date().toISOString();
+    const valid = validateCachedTickers([
+      { symbol: "BTC", price: "60000.12345678", change24h: 1.25, fetchedAt },
+      { symbol: "ETH", price: "0", change24h: 2, fetchedAt },
+      { symbol: "FAKE", price: "100", change24h: 0, fetchedAt },
+      { symbol: "SOL", price: "not-a-price", change24h: null, fetchedAt },
+    ], fetchedAt);
+    assertEquals(valid?.length, 1, "number of valid cached tickers");
+    assertEquals(valid?.[0].symbol, "BTC", "valid cached ticker symbol");
+
+    const rows = cachePayloadRows([
+      [0, "1"],
+      [-1, "1"],
+      [Date.now() - 1_000, "1.25"],
+      [Date.now(), "0"],
+      [Date.now(), "bad"],
+      ["not-a-timestamp", "10"],
+    ]);
+    assertEquals(rows.length, 1, "number of valid cached candles");
+
+    assertThrows(
+      () => parseHistoryRequest({ symbols: ["BTC", "FAKE"] }),
+      "unsupported history symbol",
+    );
   } finally {
     globalThis.fetch = originalFetch;
     for (const key of keys) {
@@ -85,57 +112,4 @@ Deno.test("market-data cache RPC outages return controlled 503 responses for tic
       else Deno.env.set(key, value);
     }
   }
-});
-
-Deno.test("cached ticker and candle validators reject malformed rows safely", async () => {
-  const { validateCachedTickers, cachePayloadRows, parseHistoryRequest } = await import("./index.ts");
-  const fetchedAt = new Date().toISOString();
-  const valid = validateCachedTickers([
-    { symbol: "BTC", price: "60000.12345678", change24h: 1.25, fetchedAt },
-    { symbol: "ETH", price: "0", change24h: 2, fetchedAt },
-    { symbol: "FAKE", price: "100", change24h: 0, fetchedAt },
-    { symbol: "SOL", price: "not-a-price", change24h: null, fetchedAt },
-  ], fetchedAt);
-  assertEquals(valid?.length, 1, "number of valid cached tickers");
-  assertEquals(valid?.[0].symbol, "BTC", "valid cached ticker symbol");
-
-  const rows = cachePayloadRows([
-    [0, "1"],
-    [-1, "1"],
-    [Date.now() - 1_000, "1.25"],
-    [Date.now(), "0"],
-    [Date.now(), "bad"],
-    ["not-a-timestamp", "10"],
-  ]);
-  assertEquals(rows.length, 1, "number of valid cached candles");
-
-  assertThrows(
-    () => parseHistoryRequest({ symbols: ["BTC", "FAKE"] }),
-    "unsupported history symbol",
-  );
-  const { validateCachedTickers, cachePayloadRows, parseHistoryRequest } = await import("./index.ts");
-  const fetchedAt = new Date().toISOString();
-  const valid = validateCachedTickers([
-    { symbol: "BTC", price: "60000.12345678", change24h: 1.25, fetchedAt },
-    { symbol: "ETH", price: "0", change24h: 2, fetchedAt },
-    { symbol: "FAKE", price: "100", change24h: 0, fetchedAt },
-    { symbol: "SOL", price: "not-a-price", change24h: null, fetchedAt },
-  ], fetchedAt);
-  assertEquals(valid?.length, 1, "number of valid cached tickers");
-  assertEquals(valid?.[0].symbol, "BTC", "valid cached ticker symbol");
-
-  const rows = cachePayloadRows([
-    [0, "1"],
-    [-1, "1"],
-    [Date.now() - 1_000, "1.25"],
-    [Date.now(), "0"],
-    [Date.now(), "bad"],
-    ["not-a-timestamp", "10"],
-  ]);
-  assertEquals(rows.length, 1, "number of valid cached candles");
-
-  assertThrows(
-    () => parseHistoryRequest({ symbols: ["BTC", "FAKE"] }),
-    "unsupported history symbol",
-  );
 });
