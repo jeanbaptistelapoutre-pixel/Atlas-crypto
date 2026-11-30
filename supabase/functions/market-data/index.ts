@@ -166,8 +166,15 @@ async function writeCache(
   });
 }
 
-async function acquireSlot(): Promise<{ acquired: boolean; token?: string; retryAfterMs: number }> {
-  return await rpc("market_data_acquire_upstream_slot", { p_lease_ms: LEASE_MS });
+type UpstreamSlot = {
+  acquired: boolean;
+  token?: string;
+  retryAfterMs: number;
+  reason?: "acquired" | "lease_busy" | "spacing" | "cooldown" | "unavailable";
+};
+
+async function acquireSlot(): Promise<UpstreamSlot> {
+  return await rpc<UpstreamSlot>("market_data_acquire_upstream_slot", { p_lease_ms: LEASE_MS });
 }
 
 async function releaseSlot(
@@ -243,11 +250,26 @@ async function fetchTickers(): Promise<Array<Record<string, unknown>>> {
   return normaliseTickers(await response.json());
 }
 
-async function acquireWithShortWait(): Promise<{ acquired: boolean; token?: string; retryAfterMs: number }> {
+async function acquireWithShortWait(): Promise<UpstreamSlot> {
+  const startedAt = Date.now();
+  const maxWaitMs = 5_000;
   let result = await acquireSlot();
   if (result.acquired) return result;
-  for (let attempt = 0; attempt < 4; attempt++) {
-    await new Promise((resolve) => setTimeout(resolve, 200));
+
+  while (Date.now() - startedAt < maxWaitMs) {
+    // A real Binance 418/429 cooldown must never be polled around or bypassed.
+    if (result.reason === "cooldown") return result;
+
+    const retryAfterMs = Number.isFinite(result.retryAfterMs)
+      ? Math.max(100, result.retryAfterMs)
+      : 250;
+    // For ordinary spacing, honor the server's estimate. For an active lease,
+    // poll briefly because the current upstream call may finish before lease expiry.
+    const waitMs = result.reason === "spacing"
+      ? Math.min(retryAfterMs, 750)
+      : 250;
+    const remainingMs = maxWaitMs - (Date.now() - startedAt);
+    await new Promise((resolve) => setTimeout(resolve, Math.min(waitMs, remainingMs)));
     result = await acquireSlot();
     if (result.acquired) return result;
   }
