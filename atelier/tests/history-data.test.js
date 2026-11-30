@@ -318,3 +318,81 @@ test('does not fabricate a successful history reception timestamp when the Edge 
   assert.equal(persisted.checkedWithErrors,true);
   assert.ok(persisted.checkedAt<=now);
 });
+
+test('backfills the first missing UTC close even after today was already checked',async()=>{
+  const now=Date.UTC(2026,10,30,12,0,0);
+  const createdAt=new Date(now-5*DAY).toISOString();
+  const rangeStart=Math.floor(Date.parse(createdAt)/DAY)*DAY;
+  const todayStart=Math.floor(now/DAY)*DAY;
+  const latestClose=todayStart-1;
+  const missingFirstClose=rangeStart+DAY-1;
+  const seedRows=[
+    [missingFirstClose+DAY,'61000'],
+    [missingFirstClose+2*DAY,'62000'],
+    [missingFirstClose+3*DAY,'63000'],
+    [latestClose,'64000']
+  ];
+  const key='atlas-atelier-history-v1';
+  const seed={
+    version:1,createdAt,checkedDay:todayStart,checkedAt:now,
+    checkedWithErrors:false,lastSuccessAt:new Date(now-60_000).toISOString(),
+    candles:{BTC:seedRows,ETH:seedRows.map(row=>[row[0],String(Number(row[1])/20)])}
+  };
+  const requests=[];
+  const loaded=loadHistory({
+    now,
+    initialStorage:{[key]:JSON.stringify(seed)},
+    fetchImpl:async url=>{
+      const parsed=new URL(url);
+      const start=Number(parsed.searchParams.get('startTime'));
+      requests.push(start);
+      const rows=[];
+      for(let open=Math.floor(start/DAY)*DAY;open<todayStart;open+=DAY) {
+        rows.push([open,0,0,0,'65000',0,open+DAY-1]);
+      }
+      return response(rows,200);
+    }
+  });
+  const result=await loaded.api.getDailyHistory(portfolio(createdAt));
+  assert.equal(requests.length,2,'BTC and ETH are backfilled once');
+  assert.deepEqual(requests,[rangeStart,rangeStart]);
+  assert.ok(result.candlesBySymbol.BTC.some(row=>row[0]===missingFirstClose));
+  assert.ok(result.candlesBySymbol.ETH.some(row=>row[0]===missingFirstClose));
+});
+
+test('retries a missing latest daily close after five minutes even when the day was already checked',async()=>{
+  const now=Date.UTC(2026,10,30,12,0,0);
+  const createdAt=new Date(now-5*DAY).toISOString();
+  const rangeStart=Math.floor(Date.parse(createdAt)/DAY)*DAY;
+  const todayStart=Math.floor(now/DAY)*DAY;
+  const latestClose=todayStart-1;
+  const priorClose=latestClose-DAY;
+  const seedRows=[
+    [rangeStart+DAY-1,'60000'],
+    [rangeStart+2*DAY-1,'61000'],
+    [rangeStart+3*DAY-1,'62000'],
+    [priorClose,'63000']
+  ].filter(row=>row[0]<=priorClose);
+  const key='atlas-atelier-history-v1';
+  const seed={
+    version:1,createdAt,checkedDay:todayStart,checkedAt:now-6*60*1000,
+    checkedWithErrors:false,lastSuccessAt:new Date(now-6*60*1000).toISOString(),
+    candles:{BTC:seedRows,ETH:seedRows.map(row=>[row[0],String(Number(row[1])/20)])}
+  };
+  const requests=[];
+  const loaded=loadHistory({
+    now,
+    initialStorage:{[key]:JSON.stringify(seed)},
+    fetchImpl:async url=>{
+      const parsed=new URL(url);
+      const start=Number(parsed.searchParams.get('startTime'));
+      requests.push(start);
+      return response([[priorClose,0,0,0,'64000',0,latestClose]],200);
+    }
+  });
+  const result=await loaded.api.getDailyHistory(portfolio(createdAt));
+  assert.equal(requests.length,2,'the missing latest close is retried for BTC and ETH');
+  assert.deepEqual(requests,[priorClose+1,priorClose+1]);
+  assert.ok(result.candlesBySymbol.BTC.some(row=>row[0]===latestClose));
+  assert.ok(result.candlesBySymbol.ETH.some(row=>row[0]===latestClose));
+});
