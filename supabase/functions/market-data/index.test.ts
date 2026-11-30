@@ -130,11 +130,14 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       "future item timestamp falls back to the verified cache timestamp",
     );
 
+    const validCloseTime = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 1;
+    const intradayTimestamp = validCloseTime - 30 * 60 * 1_000;
     const rows = cachePayloadRows({
       payload: [
         [0, "1"],
         [-1, "1"],
-        [Date.now() - 1_000, "1.25"],
+        [validCloseTime, "1.25"],
+        [intradayTimestamp, "1.3"],
         [Date.now(), "0"],
         [Date.now(), "bad"],
         [Date.now() - 2_000, "9".repeat(400)],
@@ -146,9 +149,14 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
     });
     assertEquals(rows.length, 1, "number of valid cached candles");
     assertEquals(
-      validateCachedHistoryRows([[Date.now() - 1_000, "1.25"]]),
+      validateCachedHistoryRows([[validCloseTime, "1.25"]]),
       true,
-      "valid history cache payload",
+      "valid UTC daily close cache payload",
+    );
+    assertEquals(
+      validateCachedHistoryRows([[intradayTimestamp, "1.25"]]),
+      false,
+      "intraday cache timestamps are not daily closes",
     );
     assertEquals(
       validateCachedHistoryRows([[0, "1"]]),
@@ -156,12 +164,12 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       "invalid history cache timestamp",
     );
     assertEquals(
-      validateCachedHistoryRows([[Date.now() - 1_000, "9".repeat(400)]]),
+      validateCachedHistoryRows([[validCloseTime, "9".repeat(400)]]),
       false,
       "non-finite history cache price",
     );
     assertEquals(
-      validateCachedHistoryRows([[Date.now() - 1_000, "1.25"], [Date.now() - 1_000, "1.3"]]),
+      validateCachedHistoryRows([[validCloseTime, "1.25"], [validCloseTime, "1.3"]]),
       false,
       "duplicate history cache timestamp",
     );
