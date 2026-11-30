@@ -57,15 +57,11 @@ Les trois variables Preview sont présentes et limitées à cette branche :
 - `ATLAS_SUPABASE_PUBLISHABLE_KEY` → clé Publishable DEV ;
 - `ATLAS_SUPABASE_ENV` → `development`.
 
-Dernière Preview après correction de la contention du verrou (déploiement `dpl_DNGJAX6nkMuj3489yr1B5becgYPw`, commit `e9b67f6de88ffd8ee03221199977a860142d4be2`, état READY) :
+Dernière Preview intégrant les comparaisons facultatives et le graphique interactif (déploiement `dpl_6iqnfoNztdbZfwAtyht4PNPAzRKU`, commit `bec450427b931606f4e12746be1d34575c6cbb4b`, état READY) :
 
-`https://atlas-crypto-es6f6onci-jeanbaptistelapoutre-6483.vercel.app/atelier/`
+`https://atlas-crypto-8sqxhvvrp-jeanbaptistelapoutre-6483.vercel.app/atelier/`
 
-Alias de branche attribué par Vercel :
-
-`https://atlas-crypto-git-feat-market-d-f2ff85-jeanbaptistelapoutre-6483.vercel.app/atelier/`
-
-Le contrôle HTTP de `/api/atelier-config` sur cette version a répondu 200, avec uniquement `url` et `publishableKey`, et l'URL correspond exactement au projet Supabase DEV. La page `/atelier/` répond 200 et contient le formulaire d'authentification. Le parcours authentifié doit maintenant être retesté sur cette Preview pour vérifier que l'historique BTC/ETH ne rencontre plus de contention avec le chargement des tickers.
+Le contrôle HTTP de `/api/atelier-config` sur cette version a répondu 200, avec uniquement `url` et `publishableKey`, et l'URL correspond exactement au projet Supabase DEV. La page `/atelier/` et le JavaScript de l'Atelier répondent HTTP 200. Le HTML embarque les interrupteurs de comparaison, le tooltip, son aide et l'accessibilité clavier. La recette visuelle authentifiée reste à effectuer : survol ordinateur, appui/glissement mobile, valeurs du tooltip et affichage facultatif des comparaisons BTC/ETH.
 
 ### Production — projet actif et déployé
 
@@ -243,7 +239,9 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 - PR #16 : validation comptable serveur, fusionnée le 30 novembre dans `44b232d3b7e2baa51bcdf167d7ecebcd22056a09`. Le validateur comptable est livré sur DEV uniquement ; Production conserve sa fonction de sauvegarde précédente.
 - Branche `feat/market-data-edge-cache` : développement du proxy/cache serveur de marché. Elle est à jour sur le HEAD Production initial `44b232d3b7e2baa51bcdf167d7ecebcd22056a09`, sans retard sur `main`.
 - Supabase DEV : Edge Function `market-data`, version 4, état ACTIVE, `verify_jwt=true`. La version 4 intègre l'attente bornée et raisonnée du verrou partagé ; les cooldowns 418/429 restent respectés et ne sont jamais contournés. Elle n'a pas été déployée en Production.
-- PR #18 : ouverte en brouillon contre `main`, sans fusion. La revue finale et la recette navigateur corrigée restent requises : affichage des huit tickers, historique BTC/ETH, persistance du portefeuille après actualisation et test de cache chaud/concurrence.
+- PR #18 : ouverte en brouillon contre `main`, sans fusion. Elle contient également l'évolution UX du track record : courbe Atlas seule par défaut, comparateurs BTC et ETH facultatifs et indépendants, statistiques de benchmark affichées à la demande, curseur vertical et tooltip au survol/toucher, navigation clavier.
+- CI GitHub Actions #120 sur le commit `bec450427b931606f4e12746be1d34575c6cbb4b` : succès ; 84 tests réussis, 0 échec ; syntaxe, `deno check` et `git diff --check` validés.
+- Preview chart interaction : `/api/atelier-config`, `/atelier/` et `/atelier/js/app.js` renvoient tous HTTP 200. Les variables restent strictement limitées à la Preview DEV. Le rendu et les interactions authentifiés restent à valider manuellement.
 - Migrations DEV/Production : DEV possède huit migrations ; Production conserve trois migrations. Les migrations `20261130173907`, `20261130182138` et `20261130185629` sont appliquées uniquement sur DEV.
 - Diagnostic des captures utilisateur : les huit tickers Spot s'affichent correctement ; l'historique répond avec le message de contention. Les logs Edge montrent des appels authentifiés qui prennent environ 1,2 à 2,1 secondes. Le premier mécanisme d'attente ne sondait que pendant environ 800 ms, ce qui était trop court lorsque les appels ticker/history se chevauchaient. Le dernier état SQL contrôlé ne présentait ni bail actif, ni cooldown, et le dernier statut amont était HTTP 200 : aucun indice d'un blocage 418/429 pendant cette observation.
 - Correctif : la RPC `market_data_acquire_upstream_slot` expose maintenant la raison de contention. La fonction Edge attend jusqu'à 5 secondes pour un bail ou un intervalle normal, mais retourne immédiatement en cas de cooldown 418/429.
@@ -265,7 +263,7 @@ Priorités de consolidation :
 1. **Validation comptable côté serveur sur DEV — terminée** : les migrations `20261130163811` et `20261130165535` sont appliquées ; la fonction interne est `STABLE`, son accès est interdit aux rôles navigateur, et les tests SQL positifs/négatifs ainsi que l'intégration de la RPC réussissent. Les portefeuilles existants sont valides et le parcours utilisateur sur Preview est confirmé. La migration Production reste une décision et une opération distinctes.
 2. **Effectuer le contrôle final de lecture du portefeuille Production après la livraison du 30 novembre** : connexion au compte existant, chargement des positions et de l'historique, sans achat, vente, suppression ni import destructif.
 3. **Poursuivre l'audit ciblé du portefeuille Spot** : données absentes ou périmées, cas limites de frais et quantités, expiration de session, erreurs réseau/Supabase, accessibilité clavier, responsive et messages d'erreur. Ne pas répéter les recettes déjà documentées sans motif technique.
-4. **Finaliser la recette du proxy/cache marché sur DEV** : le diagnostic de contention est corrigé par un état de verrou plus explicite et une attente bornée à 5 secondes ; la migration, les tests SQL et l'Edge Function v4 sont en place. Il reste à re-déployer la Preview courante, valider avec un compte DEV les huit tickers, l'historique BTC/ETH, le cache hit/miss et les appels simultanés, puis vérifier le comportement 418/429 sans contourner le backoff. Le code Production reste inchangé tant que cette recette n'est pas terminée.
+4. **Finaliser la recette du proxy/cache marché et du track record interactif sur DEV** : le diagnostic de contention est corrigé par un état de verrou plus explicite et une attente bornée à 5 secondes ; la migration, les tests SQL et l'Edge Function v4 sont en place. La Preview actuelle affiche la courbe Atlas seule par défaut et propose les comparaisons BTC/ETH à la demande. Il reste à tester avec un compte DEV les huit tickers, l'historique, le cache hit/miss, les appels simultanés et les interactions souris/tactile/clavier, puis le comportement 418/429 sans contourner le backoff. Le code Production reste inchangé tant que cette recette n'est pas terminée.
 5. **Configurer un SMTP personnalisé** avec domaine d'envoi vérifié avant ouverture publique des inscriptions. Garder la confirmation e-mail activée et tester confirmation ainsi que récupération de mot de passe.
 6. **Réexaminer les protections Auth et la confidentialité** : protection contre les mots de passe compromis selon le plan, politique de confidentialité et conservation des données.
 7. **Vérifier la protection de la branche `main`** et rendre la CI obligatoire avant fusion si le plan et les paramètres du dépôt le permettent.
