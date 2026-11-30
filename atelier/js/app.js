@@ -8,6 +8,8 @@
   let markets = [];
   let marketBySymbol = {};
   let marketsUpdatedAt = null;
+  let marketsStale = false;
+  let currentSpotSnapshot = null;
   let marketBusy = false;
   let tradeSide = 'buy';
   let tradeInputMode = 'quote';
@@ -29,6 +31,9 @@
   let historyVisibleCount = 50;
   let expandedHoldingSymbol = null;
   let currentValuation = null;
+  let allocationItems = [];
+  let allocationHoveredSymbol = null;
+  let allocationPinnedSymbol = null;
 
   const setupPanel = $('#portfolio-setup');
   const dashboard = $('#portfolio-dashboard');
@@ -148,62 +153,164 @@
     moreButton.hidden=rows.length>=filtered.length;
   }
 
+  function allocationColor(symbol) {
+    const colors={
+      USDC:'#8792a2',
+      BTC:'#f7931a',
+      ETH:'#8b5cf6',
+      SOL:'#14b8a6',
+      XRP:'#38bdf8',
+      BNB:'#f0b90b',
+      DOGE:'#ef6a6a',
+      ADA:'#6366f1',
+      LINK:'#ec4899'
+    };
+    return colors[symbol]||'#91a8c7';
+  }
+
+  function activeAllocationSymbol() {
+    return allocationHoveredSymbol||allocationPinnedSymbol;
+  }
+
+  function updateAllocationHighlight() {
+    const symbol=activeAllocationSymbol();
+    const item=allocationItems.find(candidate=>candidate.symbol===symbol)||null;
+    document.querySelectorAll('[data-allocation-symbol]').forEach(node=>{
+      const active=node.dataset.allocationSymbol===symbol;
+      node.classList.toggle('is-highlighted',active);
+      if(node.matches('button'))node.setAttribute('aria-pressed',String(node.dataset.allocationSymbol===allocationPinnedSymbol));
+    });
+    const centerShare=$('#allocation-donut-share');
+    const centerCaption=$('#allocation-donut-caption');
+    const centerDetail=$('#allocation-donut-detail');
+    const status=$('#allocation-status');
+    if(!item) {
+      centerShare.textContent='100 %';
+      centerCaption.textContent='DU PORTEFEUILLE';
+      centerDetail.textContent='';
+      status.textContent='Répartition calculée sur la valeur de marché actuelle, liquidités incluses. Survolez, sélectionnez ou touchez un actif pour voir son détail.';
+      return;
+    }
+    centerShare.textContent=fmt.formatPct(item.shareBps/100);
+    centerCaption.textContent=item.symbol;
+    centerDetail.textContent=item.quantityText;
+    status.textContent=item.name+' · '+item.quantityText+' · '+fmt.formatUsdc(item.valueMicro)+' · '+fmt.formatPct(item.shareBps/100)+' du portefeuille.';
+  }
+
+  function handleAllocationPointerOver(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node||node.contains(event.relatedTarget))return;
+    allocationHoveredSymbol=node.dataset.allocationSymbol;
+    updateAllocationHighlight();
+  }
+
+  function handleAllocationPointerOut(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node||node.contains(event.relatedTarget))return;
+    allocationHoveredSymbol=null;
+    updateAllocationHighlight();
+  }
+
+  function handleAllocationFocusIn(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node)return;
+    allocationHoveredSymbol=node.dataset.allocationSymbol;
+    updateAllocationHighlight();
+  }
+
+  function handleAllocationFocusOut(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node||node.contains(event.relatedTarget))return;
+    allocationHoveredSymbol=null;
+    updateAllocationHighlight();
+  }
+
+  function handleAllocationClick(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node)return;
+    const symbol=node.dataset.allocationSymbol;
+    allocationPinnedSymbol=allocationPinnedSymbol===symbol?null:symbol;
+    allocationHoveredSymbol=null;
+    updateAllocationHighlight();
+  }
+
   function renderAllocation(valuation) {
     const svg=$('#allocation-donut');
     const slices=$('#allocation-donut-slices');
     const list=$('#allocation-list');
     const total=$('#allocation-total');
-    const status=$('#allocation-status');
     const centerShare=$('#allocation-donut-share');
     const centerCaption=$('#allocation-donut-caption');
+    const centerDetail=$('#allocation-donut-detail');
+    const status=$('#allocation-status');
     const allocation=engine.buildPortfolioAllocation(portfolio,valuation);
     if(!allocation.complete) {
+      allocationItems=[];
+      allocationPinnedSymbol=null;allocationHoveredSymbol=null;
       slices.innerHTML='';
       centerShare.textContent='—';
       centerCaption.textContent='COURS INCOMPLETS';
+      centerDetail.textContent='';
       list.innerHTML='<div class="allocation-unavailable">Répartition indisponible tant que tous les cours nécessaires ne sont pas reçus.</div>';
       total.textContent='Indisponible';
       svg.setAttribute('aria-label','Répartition indisponible : valorisation partielle.');
       status.textContent='Aucune pondération approximative n’est affichée. Les positions dont le cours manque restent exclues jusqu’à la réception de données complètes.';
       return;
     }
-    const colors={
-      USDC:'#848e9c',BTC:'#2962ff',ETH:'#4777e8',SOL:'#5e8be8',XRP:'#739de0',
-      BNB:'#87add8',DOGE:'#9bbbd3',ADA:'#aec9ce',LINK:'#c0d7d9'
-    };
     const names=Object.fromEntries(window.AtlasMarketData.assets.map(asset=>[asset.symbol,asset.name]));
     const items=[...allocation.items].sort((a,b)=>{
       const left=BigInt(a.valueMicro),right=BigInt(b.valueMicro);
       return left===right?0:left>right?-1:1;
     });
-    const colorFor=symbol=>colors[symbol]||'#91a8c7';
-    const aria=items.map(item=>(item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol))+' '+fmt.formatPct(item.shareBps/100)).join(', ');
+    allocationItems=items.map(item=>{
+      const holding=portfolio.assets[item.symbol];
+      const quantityText=item.symbol==='USDC'
+        ?fmt.formatUsdc(item.valueMicro)+' disponibles'
+        :fmt.formatQty(engine.unitsToString(holding?.quantityUnits||'0',8,8),8)+' '+item.symbol;
+      return {
+        ...item,
+        name:item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol),
+        color:allocationColor(item.symbol),
+        quantityText
+      };
+    });
+    if(!allocationItems.some(item=>item.symbol===allocationPinnedSymbol))allocationPinnedSymbol=null;
+    if(!allocationItems.some(item=>item.symbol===allocationHoveredSymbol))allocationHoveredSymbol=null;
+    const aria=allocationItems.map(item=>item.name+' '+fmt.formatPct(item.shareBps/100)).join(', ');
     const radius=79;
     const circumference=2*Math.PI*radius;
+    const separator=1.8;
     let offset=0;
-    slices.innerHTML=items.map(item=>{
+    slices.innerHTML=allocationItems.map(item=>{
       const length=circumference*item.shareBps/10000;
-      const color=colorFor(item.symbol);
-      const circle='<circle class="allocation-donut-slice" cx="110" cy="110" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="27" stroke-dasharray="'+length.toFixed(3)+' '+(circumference-length).toFixed(3)+'" stroke-dashoffset="'+(-offset).toFixed(3)+'"/>';
+      const visibleLength=Math.max(0.12,length-separator);
+      const circle='<circle class="allocation-donut-slice" data-allocation-symbol="'+fmt.escapeHtml(item.symbol)+'" role="button" tabindex="0" aria-label="'+fmt.escapeHtml(item.name+' · '+item.quantityText+' · '+fmt.formatUsdc(item.valueMicro)+' · '+fmt.formatPct(item.shareBps/100))+'" aria-pressed="'+String(item.symbol===allocationPinnedSymbol)+'" cx="110" cy="110" r="'+radius+'" fill="none" stroke="'+item.color+'" stroke-width="27" stroke-linecap="butt" stroke-dasharray="'+visibleLength.toFixed(3)+' '+(circumference-visibleLength).toFixed(3)+'" stroke-dashoffset="'+(-offset).toFixed(3)+'"><title>'+fmt.escapeHtml(item.name+' · '+fmt.formatPct(item.shareBps/100))+'</title></circle>';
       offset+=length;
       return circle;
     }).join('');
     centerShare.textContent='100 %';
     centerCaption.textContent='DU PORTEFEUILLE';
-    list.innerHTML=items.map(item=>{
-      const color=colorFor(item.symbol);
-      const name=item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol);
-      return '<div class="allocation-item"><span class="allocation-dot" style="background:'+color+'" aria-hidden="true"></span><div class="allocation-name"><strong>'+fmt.escapeHtml(name)+'</strong><small>'+fmt.escapeHtml(item.symbol)+'</small></div><div class="allocation-values"><strong>'+fmt.formatPct(item.shareBps/100)+'</strong><small>'+fmt.formatUsdc(item.valueMicro)+'</small></div></div>';
-    }).join('');
+    centerDetail.textContent='';
+    list.innerHTML=allocationItems.map(item=>
+      '<button class="allocation-item" type="button" data-allocation-symbol="'+fmt.escapeHtml(item.symbol)+'" aria-pressed="'+String(item.symbol===allocationPinnedSymbol)+'" title="'+fmt.escapeHtml(item.name+' · '+item.quantityText)+'">'+
+        '<span class="allocation-dot" style="background:'+item.color+'" aria-hidden="true"></span>'+
+        '<span class="allocation-name"><strong>'+fmt.escapeHtml(item.name)+'</strong><small>'+fmt.escapeHtml(item.symbol)+'</small><small class="allocation-quantity">'+fmt.escapeHtml(item.quantityText)+'</small></span>'+
+        '<span class="allocation-values"><strong>'+fmt.formatPct(item.shareBps/100)+'</strong><small>'+fmt.formatUsdc(item.valueMicro)+'</small></span>'+
+      '</button>'
+    ).join('');
     total.textContent=fmt.formatUsdc(allocation.totalValueMicro);
-    svg.setAttribute('aria-label','Répartition du portefeuille : '+aria+'. Total : '+fmt.formatUsdc(allocation.totalValueMicro)+'.');
-    status.textContent='Répartition calculée sur la valeur de marché actuelle, liquidités incluses. Les pondérations sont arrondies au centième et totalisent exactement 100,00 %.';
+    svg.setAttribute('aria-label','Répartition interactive du portefeuille : '+aria+'. Total : '+fmt.formatUsdc(allocation.totalValueMicro)+'.');
+    updateAllocationHighlight();
   }
 
   function renderDashboard() {
     if (!portfolio) return;
     marketBySymbol = Object.fromEntries(markets.map(item => [item.symbol,item]));
     const valuation = engine.valuePortfolio(portfolio,marketBySymbol);
+    const receivedAt=Date.parse(marketsUpdatedAt||'');
+    currentSpotSnapshot=valuation.complete&&Number.isFinite(receivedAt)&&receivedAt>0&&receivedAt<=Date.now()
+      ?{timestamp:receivedAt,valueMicro:valuation.totalValueMicro,kind:'spot-current',stale:marketsStale||!canTrade(),source:'Binance Spot'}
+      :null;
     $('#cash-balance').textContent = fmt.formatUsdc(portfolio.cashMicro);
     $('#realized-pnl').textContent = formatSignedMicro(portfolio.realizedPnlMicro);
     $('#realized-pnl').className = pnlClass(portfolio.realizedPnlMicro);
@@ -227,6 +334,7 @@
     const cloudState=window.AtlasCloudPortfolioStore.getState();
     const syncLabel=cloudState.localCopyWarning?'Synchronisé en ligne · copie locale indisponible':'Synchronisé avec votre compte Atelier';
     $('#portfolio-storage-note').textContent='◈ '+syncLabel+' · Capital initial : '+fmt.formatUsdc(portfolio.initialCapitalMicro);
+    if(historyPoints.some(point=>point.kind==='daily-close'))renderPerformancePanel();
   }
 
   function visibleHistoryPoints() {
@@ -738,6 +846,7 @@
       const result=await window.AtlasMarketData.getMarkets({force});
       markets=result.items;
       marketsUpdatedAt=result.updatedAt;
+      marketsStale=result.stale===true;
       marketBySymbol=Object.fromEntries(markets.map(item=>[item.symbol,item]));
       renderMarketList();
       if(portfolio)renderDashboard();
