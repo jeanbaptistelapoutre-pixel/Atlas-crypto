@@ -1,6 +1,5 @@
 (() => {
   'use strict';
-  const BASE='https://data-api.binance.vision/api/v3';
   const DAY=86400000;
   const MAX_DAYS=1000;
   const CACHE_KEY='atlas-atelier-history-v1';
@@ -92,10 +91,12 @@
   }
 
   async function fetchAssetHistory(asset,startTime,now) {
-    const url=BASE+'/klines?symbol='+encodeURIComponent(asset.pair)+'&interval=1d&startTime='+Math.floor(startTime)+'&endTime='+Math.floor(now)+'&limit='+MAX_DAYS;
+    // The server fixes the Binance interval/limit and caches the allow-listed daily series.
+    // Client-side range filtering still preserves the portfolio's 1,000-close UTC window.
+    const url='/api/market/klines?symbol='+encodeURIComponent(asset.symbol);
     const rows=await request(url);
-    return rows.filter(row=>Array.isArray(row)&&row.length>=7)
-      .map(row=>[Number(row[6]),String(row[4])])
+    return rows.filter(row=>Array.isArray(row)&&row.length===2)
+      .map(row=>[Number(row[0]),String(row[1])])
       .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(row[1])&&Number(row[1])>0);
   }
 
