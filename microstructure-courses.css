@@ -197,3 +197,8 @@
 @media(prefers-reduced-motion:reduce){
   .m13-lab *, .m13-terminal *{scroll-behavior:auto!important;transition:none!important;animation:none!important}
 }
+
+.m13-footprint-row:nth-of-type(2){color:#94a3b8;font-size:9px;font-weight:700}
+.m13-footprint-live-head{color:#64748b;font-size:9px;font-weight:800;text-transform:uppercase}
+.m13-footprint-live-head>b,.m13-footprint-live-head>span,.m13-footprint-live-head>strong{color:#475569!important;font-size:9px!important;text-align:inherit!important}
+.m13-footprint-live-head>span{text-align:right!important}
