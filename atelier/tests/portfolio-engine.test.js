@@ -414,3 +414,28 @@ test('keeps the portfolio creation marker distinct from a daily close when no ca
   assert.equal(points[0].valueMicro,portfolio.initialCapitalMicro);
   assert.equal(points.some(point=>point.kind==='daily-close'),false);
 });
+
+test('current Spot chart snapshot uses the exact same total as the live portfolio valuation',()=>{
+  const engine=loadEngine();
+  let portfolio=engine.createPortfolio('10000');
+  portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','2500','50000')).portfolio;
+  const valuation=engine.valuePortfolio(portfolio,{BTC:{price:'60000'}});
+  const timestamp=Date.parse('2026-11-30T19:38:00.000Z');
+  const point=engine.buildCurrentPortfolioPoint(valuation,timestamp);
+  assert.deepEqual(point,{
+    timestamp,
+    valueMicro:valuation.totalValueMicro,
+    kind:'spot-current',
+    stale:false,
+    source:'Binance Spot'
+  });
+  assert.equal(point.valueMicro,valuation.totalValueMicro);
+});
+
+test('current Spot chart snapshot is withheld for incomplete valuations or invalid timestamps',()=>{
+  const engine=loadEngine();
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:false,totalValueMicro:'10000000000'},Date.now()),null);
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:null},Date.now()),null);
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'10000000000'},'not-a-date'),null);
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'0'},Date.now()),null);
+});
