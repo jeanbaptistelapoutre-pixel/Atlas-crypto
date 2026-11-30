@@ -65,9 +65,9 @@ begin
       raise exception 'portfolio security test failed: % does not pin an empty search_path',v_function.proname;
     end if;
 
-    if pg_catalog.position('auth.uid()' in v_definition)=0
-      or pg_catalog.position('v_user_id' in v_definition)=0
-      or pg_catalog.position('user_id' in v_definition)=0 then
+    if pg_catalog.strpos(v_definition,'auth.uid()')=0
+      or pg_catalog.strpos(v_definition,'v_user_id')=0
+      or pg_catalog.strpos(v_definition,'user_id')=0 then
       raise exception 'portfolio security test failed: % is missing explicit caller identity scoping',v_function.proname;
     end if;
 
