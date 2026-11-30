@@ -47,16 +47,20 @@
 
   function normaliseResponse(data){
     if(!Array.isArray(data.items))throw new Error('Le service centralisé n’a retourné aucun cours exploitable.');
-    const fetchedAt=typeof data.updatedAt==='string'&&Number.isFinite(Date.parse(data.updatedAt))
-      ?new Date(data.updatedAt).toISOString():null;
+    const verifiedTimestamp=value=>{
+      if(typeof value!=='string')return null;
+      const time=Date.parse(value);
+      return Number.isFinite(time)&&time>0&&time<=Date.now()?new Date(time).toISOString():null;
+    };
+    const fetchedAt=verifiedTimestamp(data.updatedAt);
     const items=data.items.flatMap(item=>{
       if(!item||typeof item!=='object'||typeof item.symbol!=='string')return [];
       const asset=ASSET_BY_SYMBOL.get(item.symbol);
       const price=String(item.price??'');
-      if(!asset||!/^[0-9]+(?:[.][0-9]{1,8})?$/.test(price)||Number(price)<=0)return [];
+      const numericPrice=Number(price);
+      const itemTime=verifiedTimestamp(item.fetchedAt)||fetchedAt;
+      if(!asset||!/^[0-9]+(?:[.][0-9]{1,8})?$/.test(price)||!Number.isFinite(numericPrice)||numericPrice<=0||!itemTime)return [];
       const change=typeof item.change24h==='number'&&Number.isFinite(item.change24h)?item.change24h:null;
-      const itemTime=typeof item.fetchedAt==='string'&&Number.isFinite(Date.parse(item.fetchedAt))
-        ?new Date(item.fetchedAt).toISOString():fetchedAt;
       return [{
         ...asset,
         price,
@@ -65,9 +69,12 @@
         source:'Binance Spot'
       }];
     });
-    if(!items.length)throw new Error('Aucun cours de marché valide n’a été reçu.');
-    const updatedAt=fetchedAt||items[0].fetchedAt;
-    if(!updatedAt)throw new Error('Le service de marché n’a fourni aucun horodatage vérifiable.');
+    if(!items.length)throw new Error('Aucun cours de marché valide avec horodatage vérifiable n’a été reçu.');
+    // Use the oldest verified timestamp in the combined snapshot. A single
+    // older asset must never make the entire portfolio look fresher.
+    const snapshotTimes=items.map(item=>Date.parse(item.fetchedAt));
+    if(fetchedAt)snapshotTimes.push(Date.parse(fetchedAt));
+    const updatedAt=new Date(Math.min(...snapshotTimes)).toISOString();
     return {
       items,
       updatedAt,
