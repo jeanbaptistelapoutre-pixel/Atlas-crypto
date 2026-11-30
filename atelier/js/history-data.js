@@ -53,6 +53,14 @@
     catch(error) { console.warn('Atelier : cache historique non enregistré.',error); return false; }
   }
 
+  function historyCacheNeedsBackfill(rows,rangeStart) {
+    if(!Array.isArray(rows)||!rows.length)return false;
+    const ordered=rows.slice().sort((a,b)=>Number(a[0])-Number(b[0]));
+    const firstExpectedClose=Math.floor(rangeStart/DAY)*DAY+DAY-1;
+    if(Number(ordered[0][0])>firstExpectedClose)return true;
+    return ordered.some((row,index)=>index>0&&Number(row[0])-Number(ordered[index-1][0])>DAY+60000);
+  }
+
   async function fetchAssetHistory(asset,startTime,now,force=false) {
     const client=window.AtlasSupabaseClient;
     if(!client?.functions||typeof client.functions.invoke!=='function') {
@@ -140,11 +148,15 @@
     let rateLimitDetected=false;
     for(const symbol of symbols) {
       const asset=assetBySymbol[symbol];
-      const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isFinite(Number(row[0]))&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))&&Number.isFinite(Number(row[1]))&&Number(row[1])>0):[];
+      const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isSafeInteger(Number(row[0]))&&Number(row[0])>0&&Number(row[0])<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))&&Number.isFinite(Number(row[1]))&&Number(row[1])>0).sort((a,b)=>Number(a[0])-Number(b[0])):[];
       let merged=existing.filter(row=>Number(row[0])>=rangeStart&&Number(row[0])<=now-1);
       const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
-      const startTime=lastClose?lastClose+1:rangeStart;
-      if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
+      const needsBackfill=historyCacheNeedsBackfill(merged,rangeStart);
+      const latestExpectedClose=todayStart-1;
+      const needsLatestClose=createdAt<=latestExpectedClose&&(!merged.length||lastClose<latestExpectedClose);
+      const repairRetryDue=(needsBackfill||needsLatestClose)&&(elapsedSinceCheck<0||elapsedSinceCheck>=RETRY_AFTER_ERROR_MS);
+      const startTime=needsBackfill?rangeStart:lastClose?lastClose+1:rangeStart;
+      if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length||repairRetryDue)) {
         attemptedRefresh=true;
         try {
           const response=await fetchAssetHistory(asset,startTime,now,force);
