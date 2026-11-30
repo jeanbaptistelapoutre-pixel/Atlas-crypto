@@ -1,7 +1,9 @@
 (() => {
   'use strict';
   const LEGACY_KEY='atlas-atelier-portfolio-v1';
+  const DELETED_SUFFIX=':cloud-deleted';
   let currentKey=LEGACY_KEY;
+  const deletionMarkerKey=()=>currentKey+DELETED_SUFFIX;
   let lastLoadIssue=null;
 
   function setUser(userId) {
@@ -11,8 +13,9 @@
     const scopedKey=LEGACY_KEY+':'+userId.toLowerCase();
     try {
       const scopedValue=localStorage.getItem(scopedKey);
+      const scopedWasDeleted=localStorage.getItem(scopedKey+DELETED_SUFFIX)==='1';
       const legacyValue=localStorage.getItem(LEGACY_KEY);
-      if(scopedValue===null&&legacyValue!==null) {
+      if(!scopedWasDeleted&&scopedValue===null&&legacyValue!==null) {
         localStorage.setItem(scopedKey,legacyValue);
         localStorage.removeItem(LEGACY_KEY);
       }
@@ -36,6 +39,7 @@
   function load() {
     lastLoadIssue=null;
     try {
+      if(localStorage.getItem(deletionMarkerKey())==='1')return null;
       const raw=localStorage.getItem(currentKey);
       if(raw===null)return null;
       const data=JSON.parse(raw);
@@ -55,12 +59,17 @@
     if(!isValidPortfolio(portfolio))throw new Error('Les données du portefeuille ne sont pas valides.');
     try {
       localStorage.setItem(currentKey,JSON.stringify(portfolio));
+      // A successful new save supersedes a previous deletion marker.
+      localStorage.setItem(deletionMarkerKey(),'0');
       lastLoadIssue=null;
     } catch(error) {
       throw new Error('Le navigateur ne peut pas enregistrer la copie de secours du portefeuille. La version en ligne reste la référence.');
     }
   }
   function clear() {
+    // Persist the tombstone first: if removeItem is blocked after a successful
+    // cloud deletion, a stale local portfolio must not be migrated back later.
+    localStorage.setItem(deletionMarkerKey(),'1');
     localStorage.removeItem(currentKey);
     lastLoadIssue=null;
   }
