@@ -582,3 +582,14 @@ test('excludes non-finite numeric prices from daily and benchmark history',()=>{
   },portfolio.initialCapitalMicro,'BTC');
   assert.equal(benchmark.points.some(point=>point.timestamp===firstClose),false);
 });
+
+test('market quotes are tradable only when the server timestamp is recent, valid and not stale',()=>{
+  const engine=loadEngine();
+  const now=Date.parse('2026-11-30T21:00:00.000Z');
+  assert.equal(engine.isMarketQuoteTradable(new Date(now-119999).toISOString(),false,now),true);
+  assert.equal(engine.isMarketQuoteTradable(new Date(now-120000).toISOString(),false,now),false);
+  assert.equal(engine.isMarketQuoteTradable(new Date(now-1000).toISOString(),true,now),false);
+  assert.equal(engine.isMarketQuoteTradable(new Date(now+1000).toISOString(),false,now),false);
+  assert.equal(engine.isMarketQuoteTradable('not-a-date',false,now),false);
+  assert.equal(engine.isMarketQuoteTradable(null,false,now),false);
+});
