@@ -11,7 +11,7 @@
   let userSelectionGeneration=0;
 
   async function setUser(userId) {
-    if(typeof userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(userId)) {
+    if(typeof userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
       throw new Error('Identifiant de compte invalide. Reconnectez-vous pour accéder à votre portefeuille.');
     }
     const normalizedUserId=userId.toLowerCase();
