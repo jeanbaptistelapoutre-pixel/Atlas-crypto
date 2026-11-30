@@ -333,6 +333,142 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       "number of history requests served from the cache after waiting",
     );
 
+    // Corrupt persisted cache records must be treated as misses and rebuilt,
+    // while RPC transport failures above remain controlled 503 responses.
+    const cacheRecords = new Map<string, Record<string, unknown>>([
+      ["ticker:all", {
+        payload: [{ symbol: "BTC", price: "60000" }],
+        fetchedAt: "not-a-timestamp",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        staleUntil: new Date(Date.now() + 600_000).toISOString(),
+      }],
+      ["history:BTC:1d", {
+        payload: [[0, "100"]],
+        fetchedAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + 21_600_000).toISOString(),
+        staleUntil: new Date(Date.now() + 2_592_000_000).toISOString(),
+      }],
+    ]);
+    let rebuildTickerCalls = 0;
+    let rebuildHistoryCalls = 0;
+    let rebuildLeaseHeld = false;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/auth/v1/user")) {
+        return new Response(JSON.stringify({ id: "unit-test-user" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_cache_read")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        return new Response(JSON.stringify(cacheRecords.get(String(body.p_cache_key)) ?? null), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_acquire_upstream_slot")) {
+        if (rebuildLeaseHeld) {
+          return new Response(JSON.stringify({
+            acquired: false,
+            retryAfterMs: 200,
+            reason: "lease_busy",
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        rebuildLeaseHeld = true;
+        return new Response(JSON.stringify({
+          acquired: true,
+          token: leaseToken,
+          retryAfterMs: 0,
+          reason: "acquired",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_cache_write")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        const now = Date.now();
+        const key = String(body.p_cache_key);
+        cacheRecords.set(key, {
+          payload: body.p_payload,
+          fetchedAt: new Date(now).toISOString(),
+          expiresAt: new Date(now + Number(body.p_ttl_seconds) * 1_000).toISOString(),
+          staleUntil: new Date(now + Number(body.p_stale_seconds) * 1_000).toISOString(),
+        });
+        return new Response(JSON.stringify({ fetchedAt: new Date(now).toISOString() }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_release_upstream_slot")) {
+        rebuildLeaseHeld = false;
+        return new Response("true", { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v3/ticker/24hr")) {
+        rebuildTickerCalls += 1;
+        return new Response(JSON.stringify([
+          { symbol: "BTCUSDC", lastPrice: "61000", priceChangePercent: "1.5" },
+        ]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v3/klines?")) {
+        rebuildHistoryCalls += 1;
+        const requestUrl = new URL(url);
+        const startTime = Number(requestUrl.searchParams.get("startTime"));
+        const todayStart = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+        const firstDay = Math.floor(startTime / 86_400_000) * 86_400_000;
+        const rows: unknown[][] = [];
+        for (let openTime = firstDay; openTime < todayStart; openTime += 86_400_000) {
+          rows.push([openTime, "100", "100", "100", "101", "1", openTime + 86_400_000 - 1]);
+        }
+        return new Response(JSON.stringify(rows), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error("Unexpected fetch in malformed cache recovery test: " + url);
+    }) as typeof fetch;
+
+    const rebuiltTicker = await handleRequest(new Request(
+      "https://atlas-unit-test.supabase.co/functions/v1/market-data",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "ticker" }),
+      },
+    ));
+    const rebuiltTickerBody = await rebuiltTicker.json() as Record<string, unknown>;
+    const rebuiltTickerCache = cacheRecords.get("ticker:all");
+    assertEquals(rebuiltTicker.status, 200, "malformed ticker cache recovery status");
+    assertEquals(rebuiltTickerBody.cacheStatus, "refreshed", "malformed ticker cache recovery status label");
+    assertEquals(rebuildTickerCalls, 1, "ticker upstream calls after malformed cache");
+    assertEquals(validateCachedTickers(rebuiltTickerCache?.payload, String(rebuiltTickerCache?.fetchedAt))?.length, 1, "rebuilt ticker cache validity");
+
+    const rebuiltHistory = await handleRequest(new Request(
+      "https://atlas-unit-test.supabase.co/functions/v1/market-data",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          action: "history",
+          symbols: ["BTC"],
+          startTimeBySymbol: { BTC: Date.now() - 10 * 86_400_000 },
+        }),
+      },
+    ));
+    const rebuiltHistoryBody = await rebuiltHistory.json() as Record<string, unknown>;
+    const rebuiltHistoryCache = cacheRecords.get("history:BTC:1d");
+    assertEquals(rebuiltHistory.status, 200, "malformed history cache recovery status");
+    assertEquals(rebuildHistoryCalls, 1, "history upstream calls after malformed cache");
+    assertEquals(
+      validateCachedHistoryRows(rebuiltHistoryCache?.payload),
+      true,
+      "rebuilt history cache validity",
+    );
+    assertEquals(
+      Array.isArray((rebuiltHistoryBody.candlesBySymbol as Record<string, unknown>)?.BTC),
+      true,
+      "rebuilt history response contains valid candles",
+    );
+
+
 
   } finally {
     globalThis.fetch = originalFetch;
