@@ -26,7 +26,7 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
   Deno.env.set("SUPABASE_SECRET_KEYS", JSON.stringify({ default: "sb_secret_unit_test" }));
 
   try {
-    const { handleRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, parseHistoryRequest, oldestVerifiedTimestamp } =
+    const { handleRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, parseHistoryRequest, oldestVerifiedTimestamp, validCacheMetadata } =
       await import("./index.ts");
 
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -49,6 +49,21 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       "Origin": "https://atlas-crypto-three.vercel.app",
       "Content-Type": "application/json",
     };
+
+    const oversizedBody = await handleRequest(new Request(
+      "https://atlas-unit-test.supabase.co/functions/v1/market-data",
+      { method: "POST", headers, body: " ".repeat(32_769) },
+    ));
+    assertEquals(oversizedBody.status, 413, "oversized streamed body status");
+    assertEquals(cacheReadCalls, 0, "oversized request is rejected before cache RPC");
+
+    const invalidUtf8Body = await handleRequest(new Request(
+      "https://atlas-unit-test.supabase.co/functions/v1/market-data",
+      { method: "POST", headers, body: new Uint8Array([0xff, 0xfe]) },
+    ));
+    assertEquals(invalidUtf8Body.status, 400, "invalid UTF-8 request status");
+    assertEquals((await invalidUtf8Body.json() as Record<string, unknown>).error, "invalid_request_body", "invalid UTF-8 error code");
+    assertEquals(cacheReadCalls, 0, "invalid UTF-8 request is rejected before cache RPC");
 
     const tickerResponse = await handleRequest(new Request(
       "https://atlas-unit-test.supabase.co/functions/v1/market-data",
@@ -81,6 +96,24 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
     assertEquals(cacheReadCalls, 2, "cache RPC attempts");
 
     const fetchedAt = new Date().toISOString();
+    assertEquals(validCacheMetadata({
+      payload: [],
+      fetchedAt,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      staleUntil: new Date(Date.now() + 600_000).toISOString(),
+    }), true, "valid cache metadata");
+    assertEquals(validCacheMetadata({
+      payload: [],
+      fetchedAt: new Date(Date.now() + 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + 120_000).toISOString(),
+      staleUntil: new Date(Date.now() + 600_000).toISOString(),
+    }), false, "future cache fetch timestamps are rejected");
+    assertEquals(validCacheMetadata({
+      payload: [],
+      fetchedAt,
+      expiresAt: new Date(Date.now() - 1_000).toISOString(),
+      staleUntil: new Date(Date.now() + 600_000).toISOString(),
+    }), false, "cache expiry cannot precede fetch time");
     const valid = validateCachedTickers([
       { symbol: "BTC", price: "60000.12345678", change24h: 1.25, fetchedAt },
       { symbol: "ETH", price: "0", change24h: 2, fetchedAt },
@@ -495,4 +528,21 @@ Deno.test("history batch freshness uses the oldest verified source timestamp", a
   assertEquals(oldestVerifiedTimestamp(newer, older), older, "older asset timestamp wins");
   assertEquals(oldestVerifiedTimestamp(older, newer), older, "newer asset cannot make the batch look fresher");
   assertEquals(oldestVerifiedTimestamp(older, new Date(Date.now() + 60_000).toISOString()), older, "future timestamp is ignored");
+});
+
+Deno.test("streamed body reader enforces the byte limit without buffering an oversized body", async () => {
+  const { readBodyLimited } = await import("./index.ts");
+  const small = await readBodyLimited(new Request("https://example.test", {
+    method: "POST",
+    body: "small",
+  }), 10);
+  assertEquals(small.tooLarge, false, "small body accepted");
+  assertEquals(small.text, "small", "small body text");
+
+  const large = await readBodyLimited(new Request("https://example.test", {
+    method: "POST",
+    body: "x".repeat(32_769),
+  }), 32_768);
+  assertEquals(large.tooLarge, true, "large body rejected");
+  assertEquals(large.text, "", "oversized body is not returned");
 });
