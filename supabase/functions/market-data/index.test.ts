@@ -124,6 +124,97 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       () => parseHistoryRequest({ symbols: ["BTC", "FAKE"] }),
       "unsupported history symbol",
     );
+
+    // Simulate two users arriving before the first ticker request has filled the shared cache.
+    let cachedRecord: Record<string, unknown> | null = null;
+    let leaseHeld = false;
+    let upstreamTickerCalls = 0;
+    let leaseReleaseCalls = 0;
+    const leaseToken = "11111111-1111-4111-8111-111111111111";
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/auth/v1/user")) {
+        return new Response(JSON.stringify({ id: "unit-test-user" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_cache_read")) {
+        return new Response(JSON.stringify(cachedRecord), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_acquire_upstream_slot")) {
+        if (leaseHeld) {
+          return new Response(JSON.stringify({
+            acquired: false,
+            retryAfterMs: 200,
+            reason: "lease_busy",
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        leaseHeld = true;
+        return new Response(JSON.stringify({
+          acquired: true,
+          token: leaseToken,
+          retryAfterMs: 0,
+          reason: "acquired",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_cache_write")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        const now = Date.now();
+        cachedRecord = {
+          payload: body.p_payload,
+          fetchedAt: new Date(now).toISOString(),
+          expiresAt: new Date(now + 60_000).toISOString(),
+          staleUntil: new Date(now + 600_000).toISOString(),
+        };
+        return new Response(JSON.stringify({ fetchedAt: cachedRecord.fetchedAt }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_release_upstream_slot")) {
+        leaseHeld = false;
+        leaseReleaseCalls += 1;
+        return new Response("true", { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v3/ticker/24hr")) {
+        upstreamTickerCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        return new Response(JSON.stringify([
+          { symbol: "BTCUSDC", lastPrice: "60000", priceChangePercent: "1.25" },
+          { symbol: "ETHUSDC", lastPrice: "2000", priceChangePercent: "0.5" },
+        ]), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      throw new Error("Unexpected fetch in concurrent cache test: " + url);
+    }) as typeof fetch;
+
+    const makeTickerRequest = () => new Request(
+      "https://atlas-unit-test.supabase.co/functions/v1/market-data",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "ticker" }),
+      },
+    );
+    const [firstTicker, secondTicker] = await Promise.all([
+      handleRequest(makeTickerRequest()),
+      handleRequest(makeTickerRequest()),
+    ]);
+    const firstBody = await firstTicker.json() as Record<string, unknown>;
+    const secondBody = await secondTicker.json() as Record<string, unknown>;
+    assertEquals(firstTicker.status, 200, "first concurrent ticker status");
+    assertEquals(secondTicker.status, 200, "second concurrent ticker status");
+    assertEquals(upstreamTickerCalls, 1, "upstream ticker calls for two concurrent users");
+    assertEquals(leaseReleaseCalls, 2, "shared lease releases");
+    assertEquals(
+      [firstBody.cacheStatus, secondBody.cacheStatus].filter((value) => value === "waited-cache-hit").length,
+      1,
+      "number of requests served from the cache after waiting",
+    );
+
   } finally {
     globalThis.fetch = originalFetch;
     for (const key of keys) {
