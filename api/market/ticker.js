@@ -27,7 +27,7 @@ async function handler(req, res) {
     if (!tickers.length) throw new Error('No supported market tickers were returned.');
 
     setPublicCacheHeaders(res, 20, 40);
-    return res.status(200).json(tickers);
+    return res.status(200).json({ items: tickers, updatedAt: new Date().toISOString(), source: 'Binance Spot' });
   } catch (error) {
     return upstreamFailure(res, error);
   }
