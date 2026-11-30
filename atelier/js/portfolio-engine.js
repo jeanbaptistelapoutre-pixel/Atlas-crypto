@@ -46,7 +46,8 @@
     };
     if (!portfolio || portfolio.schemaVersion !== 1 || !Array.isArray(portfolio.transactions) || portfolio.transactions.length>10000 || !portfolio.assets || typeof portfolio.assets !== 'object' || Array.isArray(portfolio.assets)) return false;
     const createdAt=canonicalTimestamp(portfolio.createdAt);
-    if(createdAt===null) return false;
+    const latestAllowedTimestamp=Date.now()+5*60*1000;
+    if(createdAt===null||createdAt>latestAllowedTimestamp) return false;
     if (!unsigned(portfolio.cashMicro) || !unsigned(portfolio.initialCapitalMicro) || !signed(portfolio.realizedPnlMicro) || !unsigned(portfolio.totalFeesMicro) || !Number.isInteger(portfolio.feeBps) || portfolio.feeBps<0 || portfolio.feeBps>200) return false;
     const initialCapital=BigInt(portfolio.initialCapitalMicro);
     if(initialCapital<100000000n||initialCapital>100000000000000n)return false;
@@ -67,7 +68,7 @@
         if(typeof tx.id!=='string'||!tx.id||tx.id.length>128||transactionIds.has(tx.id))return false;
         transactionIds.add(tx.id);
         const time=canonicalTimestamp(tx.timestamp);
-        if(time===null||time<createdAt||(previousTimestamp!==null&&time<=previousTimestamp))return false;
+        if(time===null||time<createdAt||time>latestAllowedTimestamp||(previousTimestamp!==null&&time<=previousTimestamp))return false;
         previousTimestamp=time;
         if(!decimal(tx.quantity)||!decimal(tx.price)||!unsigned(tx.grossMicro)||!unsigned(tx.feeMicro)||!unsigned(tx.netMicro)||!signed(tx.realizedPnlMicro)) return false;
         if(tx.source!==undefined&&(typeof tx.source!=='string'||tx.source.length>100))return false;
