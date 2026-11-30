@@ -116,13 +116,19 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
     }), false, "cache expiry cannot precede fetch time");
     const valid = validateCachedTickers([
       { symbol: "BTC", price: "60000.12345678", change24h: 1.25, fetchedAt },
-      { symbol: "ETH", price: "0", change24h: 2, fetchedAt },
+      { symbol: "ETH", price: "3000", change24h: 2, fetchedAt: new Date(Date.now() + 60_000).toISOString() },
+      { symbol: "SOL", price: "0", change24h: 2, fetchedAt },
       { symbol: "FAKE", price: "100", change24h: 0, fetchedAt },
       { symbol: "SOL", price: "not-a-price", change24h: null, fetchedAt },
       { symbol: "LINK", price: "9".repeat(400), change24h: 0, fetchedAt },
     ], fetchedAt);
-    assertEquals(valid?.length, 1, "number of valid cached tickers");
+    assertEquals(valid?.length, 2, "number of valid cached tickers");
     assertEquals(valid?.[0].symbol, "BTC", "valid cached ticker symbol");
+    assertEquals(
+      valid?.find((item) => item.symbol === "ETH")?.fetchedAt,
+      fetchedAt,
+      "future item timestamp falls back to the verified cache timestamp",
+    );
 
     const rows = cachePayloadRows({
       payload: [
@@ -556,6 +562,33 @@ Deno.test("upstream timeout remains active until the response body is fully cons
     }
     assertEquals(error instanceof Error, true, "stalled response body is rejected");
     assertEquals((error as Error).message, "La source de marché a dépassé le délai autorisé.", "body timeout message");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+Deno.test("reconstructed upstream responses remove stale transport headers after body buffering", async () => {
+  const { fetchWithTimeout } = await import("./index.ts");
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Encoding": "gzip",
+        "Content-Length": "999",
+        "X-Upstream-Trace": "preserved",
+      },
+    })) as typeof fetch;
+
+    const response = await fetchWithTimeout("https://upstream-headers.test/data", {}, 1_000);
+    assertEquals(response.status, 200, "buffered response status");
+    assertEquals(response.headers.get("content-type"), "application/json", "content type is preserved");
+    assertEquals(response.headers.get("x-upstream-trace"), "preserved", "application header is preserved");
+    assertEquals(response.headers.get("content-encoding"), null, "content encoding is removed");
+    assertEquals(response.headers.get("content-length"), null, "stale content length is removed");
+    assertEquals((await response.json() as Record<string, unknown>).ok, true, "buffered JSON remains readable");
   } finally {
     globalThis.fetch = originalFetch;
   }
