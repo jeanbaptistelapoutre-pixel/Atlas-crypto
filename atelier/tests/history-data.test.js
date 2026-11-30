@@ -34,8 +34,8 @@ function loadHistory({now,fetchImpl,initialStorage={}}) {
     const response=await fetchImpl(url);
     if(!response.ok) {
       const header=response.headers?.get?.('Retry-After')||'';
-      const seconds=Number(header);
-      const date=Date.parse(header);
+      const seconds=header?Number(header):NaN;
+      const date=header?Date.parse(header):NaN;
       const retryAfterMs=Number.isFinite(seconds)&&seconds>=0?seconds*1000:
         Number.isFinite(date)?Math.max(0,date-now):null;
       const message=response.status===429
