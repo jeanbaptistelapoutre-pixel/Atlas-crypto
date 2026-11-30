@@ -23,7 +23,7 @@ const BINANCE_BASE = "https://data-api.binance.vision/api/v3";
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 1_000;
 const MAX_BODY_BYTES = 32_768;
-const LEASE_MS = 20_000;
+const LEASE_MS = 45_000;
 
 const ASSETS = [
   { symbol: "BTC", name: "Bitcoin", pair: "BTCUSDC", mark: "₿" },
@@ -116,7 +116,16 @@ async function fetchWithTimeout(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(input, { ...init, signal: controller.signal });
+    // Keep the timeout active until the entire response body has been read.
+    // fetch() alone resolves at headers; parsing JSON afterwards was previously
+    // able to wait indefinitely on a stalled upstream or database response.
+    const response = await fetch(input, { ...init, signal: controller.signal });
+    const body = response.body ? await response.arrayBuffer() : null;
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers: response.headers,
+    });
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
       throw makeUpstreamError("La source de marché a dépassé le délai autorisé.");
@@ -219,13 +228,18 @@ async function writeCache(
   payload: unknown,
   ttlSeconds: number,
   staleSeconds: number,
-): Promise<void> {
-  await rpc("market_data_cache_write", {
+): Promise<string> {
+  const result = await rpc<{ fetchedAt?: unknown }>("market_data_cache_write", {
     p_cache_key: cacheKey,
     p_payload: payload,
     p_ttl_seconds: ttlSeconds,
     p_stale_seconds: staleSeconds,
   });
+  const fetchedAt = typeof result?.fetchedAt === "string" ? Date.parse(result.fetchedAt) : NaN;
+  if (!Number.isFinite(fetchedAt) || fetchedAt <= 0 || fetchedAt > Date.now()) {
+    throw new MarketDataServiceError();
+  }
+  return new Date(fetchedAt).toISOString();
 }
 
 type UpstreamSlot = {
@@ -629,9 +643,13 @@ async function getHistory(
           .filter((row) => row[0] >= Date.now() - MAX_DAYS * DAY_MS && row[0] <= Date.now() - 1)
           .sort((a, b) => a[0] - b[0])
           .slice(-MAX_DAYS);
-        await writeCache(cacheKey, mergedRows, historyCacheTtlSeconds(mergedRows, requestedStart), 2_592_000);
-        const refreshedEntry = await readCache(cacheKey);
-        return { rows: mergedRows, fetchedAt: refreshedEntry?.fetchedAt ?? new Date().toISOString() };
+        const fetchedAt = await writeCache(
+          cacheKey,
+          mergedRows,
+          historyCacheTtlSeconds(mergedRows, requestedStart),
+          2_592_000,
+        );
+        return { rows: mergedRows, fetchedAt };
       }, 500, async () => {
         const latest = await readCache(cacheKey);
         const latestRows = cachePayloadRows(latest);
@@ -799,4 +817,4 @@ if (import.meta.main) {
   Deno.serve(handleRequest);
 }
 
-export { handleRequest, parseHistoryRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, oldestVerifiedTimestamp, validCacheMetadata, readBodyLimited, historyCacheNeedsBackfill, historyCacheNeedsLatestClose, historyCacheTtlSeconds };
+export { handleRequest, parseHistoryRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, oldestVerifiedTimestamp, validCacheMetadata, readBodyLimited, fetchWithTimeout, historyCacheNeedsBackfill, historyCacheNeedsLatestClose, historyCacheTtlSeconds };
