@@ -35,8 +35,10 @@
         throw error;
       }
       const payload=await response.json();
-      if(!Array.isArray(payload))throw new Error('Format de données historiques inattendu.');
-      return payload;
+      if(!payload||!Array.isArray(payload.candles))throw new Error('Format de données historiques inattendu.');
+      const updatedAt=Date.parse(payload.updatedAt);
+      if(!Number.isFinite(updatedAt))throw new Error('Horodatage de l’historique invalide.');
+      return {candles:payload.candles,updatedAt:new Date(updatedAt).toISOString()};
     } catch(error) {
       if(error.name==='AbortError')throw new Error('Le téléchargement de l’historique a dépassé le délai autorisé.');
       throw error;
@@ -94,10 +96,11 @@
     // The server fixes the Binance interval/limit and caches the allow-listed daily series.
     // Client-side range filtering still preserves the portfolio's 1,000-close UTC window.
     const url='/api/market/klines?symbol='+encodeURIComponent(asset.symbol);
-    const rows=await request(url);
-    return rows.filter(row=>Array.isArray(row)&&row.length===2)
+    const payload=await request(url);
+    const rows=payload.candles.filter(row=>Array.isArray(row)&&row.length===2)
       .map(row=>[Number(row[0]),String(row[1])])
       .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(row[1])&&Number(row[1])>0);
+    return {rows,updatedAt:payload.updatedAt};
   }
 
   async function getDailyHistory(portfolio,{force=false}={}) {
@@ -143,11 +146,11 @@
       if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
         attemptedRefresh=true;
         try {
-          const fresh=await fetchAssetHistory(asset,now);
+          const fetched=await fetchAssetHistory(asset,now);
           const byTime=new Map(merged.map(row=>[Number(row[0]),row]));
-          fresh.forEach(row=>byTime.set(Number(row[0]),row));
+          fetched.rows.forEach(row=>byTime.set(Number(row[0]),row));
           merged=[...byTime.values()].sort((a,b)=>Number(a[0])-Number(b[0])).slice(-MAX_DAYS);
-          if(fresh.length)cache.lastSuccessAt=new Date().toISOString();
+          cache.lastSuccessAt=fetched.updatedAt;
         } catch(error) {
           errors.push({symbol,message:error.message,status:Number.isInteger(error.status)?error.status:null,retryAfterMs:Number.isFinite(error.retryAfterMs)?error.retryAfterMs:null});
           if(error.status===418||error.status===429)rateLimitDetected=true;
