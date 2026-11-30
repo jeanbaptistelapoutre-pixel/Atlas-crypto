@@ -102,10 +102,39 @@ test('clear removes only the portfolio key and resets the storage warning',()=>{
   loaded.store.load();
   loaded.store.clear();
   assert.equal(loaded.values.has('atlas-atelier-portfolio-v1'),false);
+  assert.equal(loaded.values.get('atlas-atelier-portfolio-v1:cloud-deleted'),'1');
   assert.equal(loaded.values.get('unrelated-key'),'keep');
   assert.equal(loaded.store.getLoadIssue(),null);
 });
 
+
+test('a cloud deletion tombstone prevents a stale local portfolio from being resurrected when removeItem fails',()=>{
+  const account='11111111-1111-4111-8111-111111111111';
+  const loaded=loadStore({failRemove:true});
+  loaded.store.setUser(account);
+  const portfolio=loaded.engine.createPortfolio('2500');
+  loaded.store.save(portfolio);
+  const key=loaded.store.getStorageKey();
+  assert.throws(()=>loaded.store.clear(),/Storage access denied/);
+  assert.equal(loaded.values.get(key+':cloud-deleted'),'1');
+  assert.equal(loaded.values.has(key),true);
+  assert.equal(loaded.store.load(),null);
+  assert.equal(loaded.store.getLoadIssue(),null);
+});
+
+test('a later successful local save supersedes a previous cloud-deletion tombstone',()=>{
+  const account='11111111-1111-4111-8111-111111111111';
+  const loaded=loadStore();
+  loaded.store.setUser(account);
+  const first=loaded.engine.createPortfolio('1000');
+  loaded.store.save(first);
+  loaded.store.clear();
+  assert.equal(loaded.store.load(),null);
+  const next=loaded.engine.createPortfolio('2500');
+  loaded.store.save(next);
+  assert.equal(loaded.values.get(loaded.store.getStorageKey()+':cloud-deleted'),'0');
+  assert.equal(JSON.stringify(loaded.store.load()),JSON.stringify(next));
+});
 
 test('scopes local portfolio storage to the authenticated account and migrates the legacy key once',()=>{
   const loaded=loadStore();
