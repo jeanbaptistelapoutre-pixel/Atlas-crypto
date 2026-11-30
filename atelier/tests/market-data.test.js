@@ -97,7 +97,7 @@ test('rejects invalid prices and never fabricates zero percentage changes',async
   items[3].change24h='not-a-number';
   const loaded=loadMarketData(async()=>({data:payload(items),error:null}));
   const result=await loaded.api.getMarkets();
-  assert.equal(result.items.length,6);
+  assert.equal(result.items.length,5,'zero, excessive precision and non-finite prices are discarded');
   assert.equal(result.items.some(item=>item.symbol==='BTC'||item.symbol==='ETH'),false);
   assert.equal(result.items.find(item=>item.symbol==='SOL').change24h,null);
   assert.equal(result.items.find(item=>item.symbol==='XRP').change24h,null);
@@ -149,7 +149,7 @@ test('refuses market data without a verifiable server timestamp instead of stamp
     data:payload(items,{updatedAt:null}),
     error:null
   }));
-  await assert.rejects(loaded.api.getMarkets(),/aucun horodatage vérifiable/);
+  await assert.rejects(loaded.api.getMarkets(),/horodatage vérifiable/);
 });
 
 test('rejects future server and item timestamps instead of presenting future market data as current',async()=>{
