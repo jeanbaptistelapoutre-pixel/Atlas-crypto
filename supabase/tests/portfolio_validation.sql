@@ -233,9 +233,12 @@ begin
     raise exception 'portfolio validation test failed: unknown schema version was accepted';
   end if;
 
+  -- A deleted row intentionally keeps a minimal tombstone payload that is
+  -- not an active portfolio. Only validate accounting payloads on active rows.
   select pg_catalog.count(*) into v_invalid_existing
   from public.user_portfolios p
-  where not private.validate_portfolio_payload(p.payload);
+  where p.deleted_at is null
+    and not private.validate_portfolio_payload(p.payload);
 
   if v_invalid_existing > 0 then
     raise exception 'portfolio validation test failed: % existing DEV portfolio(s) do not pass validation', v_invalid_existing;
