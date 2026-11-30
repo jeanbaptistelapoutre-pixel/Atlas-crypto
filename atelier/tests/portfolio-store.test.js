@@ -122,6 +122,22 @@ test('a cloud deletion tombstone prevents a stale local portfolio from being res
   assert.equal(loaded.store.getLoadIssue(),null);
 });
 
+test('distinguishes blocked localStorage from a corrupt local portfolio',()=>{
+  const account='11111111-1111-4111-8111-111111111111';
+  const blocked=loadStore({failRead:true});
+  blocked.store.setUser(account);
+  blocked.store.load();
+  assert.equal(blocked.store.isStorageUnavailable(),true);
+  assert.match(blocked.store.getLoadIssue(),/stockage local est inaccessible/i);
+
+  const key='atlas-atelier-portfolio-v1:'+account;
+  const corrupt=loadStore({seed:{[key]:'not-valid-json'}});
+  corrupt.store.setUser(account);
+  corrupt.store.load();
+  assert.equal(corrupt.store.isStorageUnavailable(),false);
+  assert.match(corrupt.store.getLoadIssue(),/illisible/i);
+});
+
 test('does not migrate a legacy local portfolio after its deletion tombstone was recorded',()=>{
   const account='11111111-1111-4111-8111-111111111111';
   const loaded=loadStore({seed:{
