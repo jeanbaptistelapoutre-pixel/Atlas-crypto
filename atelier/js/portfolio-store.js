@@ -3,6 +3,7 @@
   const LEGACY_KEY='atlas-atelier-portfolio-v1';
   const DELETED_SUFFIX=':cloud-deleted';
   const LEGACY_OWNER_KEY=LEGACY_KEY+':legacy-owner';
+  const LEGACY_QUARANTINE_OWNER='__atlas_legacy_manual_recovery_required__';
   let currentKey=LEGACY_KEY;
   const deletionMarkerKey=()=>currentKey+DELETED_SUFFIX;
   let lastLoadIssue=null;
@@ -30,11 +31,20 @@
       if(!scopedWasDeleted&&!legacyWasDeleted&&scopedValue===null&&legacyValue!==null) {
         const locks=typeof navigator!=='undefined'?navigator.locks:null;
         if(!locks||typeof locks.request!=='function') {
+          // A stable quarantine sentinel prevents a later browser/account from
+          // claiming this unscoped backup after an earlier unsupported browser
+          // left it untouched. The same sentinel is safe for concurrent tabs.
+          try {
+            if(localStorage.getItem(LEGACY_OWNER_KEY)===null) {
+              localStorage.setItem(LEGACY_OWNER_KEY,LEGACY_QUARANTINE_OWNER);
+            }
+          } catch {}
           legacyMigrationBlocked=true;
-          lastLoadIssue='Une ancienne sauvegarde locale est présente. Son import automatique est suspendu car ce navigateur ne fournit pas de verrou inter-onglets fiable. Les données n’ont pas été modifiées. Ouvrez Atlas depuis un navigateur récent sécurisé pour terminer la récupération.';
+          lastLoadIssue='Une ancienne sauvegarde locale est présente. Son import automatique est suspendu car ce navigateur ne fournit pas de verrou inter-onglets fiable. Les données sont conservées en quarantaine et aucun compte ne peut les récupérer automatiquement.';
           return currentKey;
         }
 
+        let quarantinedLegacy=false;
         try {
           await locks.request('atlas-portfolio-legacy-migration-v1',{mode:'exclusive'},async()=>{
             if(selection!==userSelectionGeneration)return;
@@ -52,6 +62,10 @@
               localStorage.setItem(LEGACY_OWNER_KEY,normalizedUserId);
               legacyOwner=localStorage.getItem(LEGACY_OWNER_KEY);
             }
+            if(legacyOwner===LEGACY_QUARANTINE_OWNER) {
+              quarantinedLegacy=true;
+              return;
+            }
             if(legacyOwner!==normalizedUserId)return;
 
             localStorage.setItem(scopedKey,latestLegacyValue);
@@ -68,6 +82,11 @@
           if(selection!==userSelectionGeneration)return currentKey;
           legacyMigrationBlocked=true;
           lastLoadIssue='L’ancienne sauvegarde locale n’a pas pu être migrée de façon exclusive. Les données sont conservées et aucune copie n’a été attribuée à un autre compte. Rechargez la page puis réessayez.';
+          return currentKey;
+        }
+        if(quarantinedLegacy) {
+          legacyMigrationBlocked=true;
+          lastLoadIssue='Une ancienne sauvegarde locale est en quarantaine et ne peut pas être attribuée automatiquement à ce compte. Les données restent intactes ; une récupération manuelle est requise.';
           return currentKey;
         }
       }
