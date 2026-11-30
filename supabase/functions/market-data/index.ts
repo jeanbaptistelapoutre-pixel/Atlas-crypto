@@ -25,6 +25,11 @@ const MAX_DAYS = 1_000;
 const MAX_BODY_BYTES = 32_768;
 const LEASE_MS = 45_000;
 
+function isUtcDailyCloseTimestamp(timestamp: number): boolean {
+  return Number.isSafeInteger(timestamp) && timestamp > 0 &&
+    timestamp % DAY_MS === DAY_MS - 1;
+}
+
 const ASSETS = [
   { symbol: "BTC", name: "Bitcoin", pair: "BTCUSDC", mark: "₿" },
   { symbol: "ETH", name: "Ethereum", pair: "ETHUSDC", mark: "Ξ" },
@@ -197,7 +202,7 @@ function validateCachedHistoryRows(payload: unknown): boolean {
   const now = Date.now();
   for (const row of payload) {
     if (!Array.isArray(row) || row.length !== 2 ||
-      !Number.isSafeInteger(row[0]) || row[0] <= 0 || row[0] > now - 1 ||
+      !isUtcDailyCloseTimestamp(row[0]) || row[0] > now - 1 ||
       typeof row[1] !== "string" ||
       !/^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) || !Number.isFinite(Number(row[1])) || Number(row[1]) <= 0 ||
       seen.has(row[0])) return false;
@@ -325,7 +330,7 @@ function cachePayloadRows(entry: CacheEntry | null): Array<[number, string]> {
   if (!entry || !Array.isArray(entry.payload)) return [];
   return entry.payload.filter((row): row is [number, string] =>
     Array.isArray(row) && row.length === 2 &&
-    Number.isSafeInteger(row[0]) && row[0] > 0 && typeof row[1] === "string" &&
+    isUtcDailyCloseTimestamp(row[0]) && typeof row[1] === "string" &&
     /^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) && Number.isFinite(Number(row[1])) && Number(row[1]) > 0
   ).sort((a, b) => a[0] - b[0]);
 }
@@ -615,7 +620,7 @@ async function fetchHistory(symbol: string, startTime: number): Promise<Array<[n
   const currentTime = Date.now();
   return rows.filter((row) => Array.isArray(row) && row.length >= 7)
     .map((row) => [Number(row[6]), String(row[4])] as [number, string])
-    .filter((row) => Number.isSafeInteger(row[0]) && row[0] > 0 &&
+    .filter((row) => isUtcDailyCloseTimestamp(row[0]) &&
       row[0] <= currentTime - 1 &&
       /^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) && Number.isFinite(Number(row[1])) && Number(row[1]) > 0);
 }
