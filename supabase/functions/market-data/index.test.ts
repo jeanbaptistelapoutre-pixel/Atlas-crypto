@@ -90,14 +90,19 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
     assertEquals(valid?.length, 1, "number of valid cached tickers");
     assertEquals(valid?.[0].symbol, "BTC", "valid cached ticker symbol");
 
-    const rows = cachePayloadRows([
-      [0, "1"],
-      [-1, "1"],
-      [Date.now() - 1_000, "1.25"],
-      [Date.now(), "0"],
-      [Date.now(), "bad"],
-      ["not-a-timestamp", "10"],
-    ]);
+    const rows = cachePayloadRows({
+      payload: [
+        [0, "1"],
+        [-1, "1"],
+        [Date.now() - 1_000, "1.25"],
+        [Date.now(), "0"],
+        [Date.now(), "bad"],
+        ["not-a-timestamp", "10"],
+      ],
+      fetchedAt,
+      expiresAt: fetchedAt,
+      staleUntil: fetchedAt,
+    });
     assertEquals(rows.length, 1, "number of valid cached candles");
 
     assertThrows(
