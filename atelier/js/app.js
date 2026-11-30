@@ -468,6 +468,7 @@
     const chartState=$('#history-chart-state');
     const chartWrap=$('.performance-chart-wrap');
     historyChartInteraction=null;historyChartPinned=false;historyChartPointerActive=false;clearHistoryChartSelection();
+
     const visible=visibleHistoryPoints();
     const visibleDaily=visible.filter(point=>point.kind==='daily-close');
     const maturity=$('#history-maturity');
@@ -478,6 +479,7 @@
     const maturityBar=$('#history-maturity-bar');
     const hasDailyClose=visibleDaily.length>0;
     const hasTwoDailyCloses=visibleDaily.length>=2;
+
     maturity.hidden=!hasDailyClose;
     const maturityValue=Math.min(visibleDaily.length,2);
     if(hasDailyClose) {
@@ -487,9 +489,10 @@
       maturityTrack.setAttribute('aria-valuetext',visibleDaily.length+' clôture(s) complète(s) sur la période sélectionnée');
       maturityBar.style.width=(maturityValue/2*100)+'%';
       maturityDetail.textContent=hasTwoDailyCloses
-        ?'Le rendement et le drawdown Atlas sont calculés sur les clôtures disponibles. Les comparaisons BTC et ETH sont facultatives et ne s’affichent que lorsqu’au moins deux dates UTC communes sont disponibles.'
-        :'Une deuxième clôture journalière complète est nécessaire pour calculer le rendement et le drawdown Atlas. Les comparaisons restent facultatives.';
+        ?'Le rendement et le drawdown Atlas sont calculés sur les clôtures disponibles. Le dernier point Spot est un instantané distinct, actualisé avec les cours reçus. Les comparaisons BTC et ETH restent facultatives.'
+        :'Une deuxième clôture journalière complète est nécessaire pour calculer le rendement et le drawdown Atlas. Le dernier point Spot, lorsqu’il est disponible, reste distinct des clôtures.';
     }
+
     const visibleBtc=visibleBenchmarkPoints(historyBenchmarks.BTC?.points||[]);
     const visibleEth=visibleBenchmarkPoints(historyBenchmarks.ETH?.points||[]);
     panel.hidden=!hasDailyClose;
@@ -497,6 +500,7 @@
     chartState.hidden=!hasDailyClose||hasTwoDailyCloses;
     chartWrap.hidden=!hasTwoDailyCloses;
     $('#export-track-record').disabled=!historyPoints.some(point=>point.kind==='daily-close');
+
     const legendAvailability={BTC:hasTwoDailyCloses&&visibleBtc.length>=2,ETH:hasTwoDailyCloses&&visibleEth.length>=2};
     document.querySelectorAll('[data-toggle-series]').forEach(button=>{
       const symbol=button.dataset.toggleSeries;
@@ -514,6 +518,7 @@
       button.classList.toggle('active',active);
       button.setAttribute('aria-pressed',String(active));
     });
+
     if(!hasDailyClose) {
       historyChartInteraction=null;historyChartPinned=false;clearHistoryChartSelection();
       $('#history-points').textContent='0';
@@ -577,23 +582,58 @@
     $('#history-drawdown-label').textContent=drawdownAvailable?(hasComparableWindow?'Même période UTC que '+comparisonNames:'Sur les clôtures journalières affichées'):'Deux clôtures complètes requises';
     if(historyComparisons.BTC&&visibleBtc.length>=2)renderBenchmarkReturn('#benchmark-btc-return',visibleBtc);
     if(historyComparisons.ETH&&visibleEth.length>=2)renderBenchmarkReturn('#benchmark-eth-return',visibleEth);
-    $('#history-method-note').textContent=selectedBenchmarks.length
-      ?'Atlas : valeur totale du portefeuille (liquidités et positions). '+selectedBenchmarks.map(item=>item.label+' : simulation d’un capital initial investi à 100 % au premier cours de clôture UTC commun, puis conservé.').join(' ')
-      :'La courbe Atlas représente la valeur totale du portefeuille (liquidités et positions). Les comparaisons BTC et ETH restent masquées tant que vous ne les activez pas.';
+
+    const liveSpot= currentSpotSnapshot&&currentSpotSnapshot.timestamp>visibleDaily[visibleDaily.length-1].timestamp
+      ?currentSpotSnapshot:null;
+    const buildLiveBenchmarkPoint=symbol=>{
+      if(!liveSpot)return null;
+      const reference=historyBenchmarks[symbol];
+      const market=marketBySymbol[symbol];
+      if(!reference?.basePrice||!market?.price)return null;
+      try {
+        const basePrice=engine.parseUnits(reference.basePrice,8);
+        const currentPrice=engine.parseUnits(market.price,8);
+        if(basePrice<=0n||currentPrice<=0n)return null;
+        return {
+          timestamp:liveSpot.timestamp,
+          valueMicro:((BigInt(portfolio.initialCapitalMicro)*currentPrice)/basePrice).toString(),
+          kind:'spot-current',
+          stale:liveSpot.stale,
+          source:'Binance Spot'
+        };
+      } catch {
+        return null;
+      }
+    };
+    const liveBtc=historyComparisons.BTC?buildLiveBenchmarkPoint('BTC'):null;
+    const liveEth=historyComparisons.ETH?buildLiveBenchmarkPoint('ETH'):null;
+    const visibleBtcChart=liveBtc?[...visibleBtc,liveBtc]:visibleBtc;
+    const visibleEthChart=liveEth?[...visibleEth,liveEth]:visibleEth;
+    const chartPortfolioPoints=liveSpot?[...visibleDaily,liveSpot]:visibleDaily;
+
+    $('#history-method-note').textContent=(liveSpot
+      ?'La courbe Atlas montre les clôtures UTC complètes. Le dernier point, relié en pointillés, correspond à la dernière valorisation calculée avec les cours Spot reçus'+(liveSpot.stale?' (cours en cache).':'.')+' '
+      :'La courbe Atlas représente la valeur totale du portefeuille aux clôtures UTC complètes. ')+
+      (selectedBenchmarks.length
+        ?'Comparaison : '+selectedBenchmarks.map(item=>item.label+' · achat-conservation fictif').join(' et ')+'. Les derniers points Spot des comparaisons sont également indiqués lorsqu’ils sont disponibles.'
+        :'Les comparaisons BTC et ETH restent facultatives et masquées par défaut.');
 
     if(!hasTwoDailyCloses) {
       svg.innerHTML='';
       chartState.querySelector('strong').textContent='La courbe apparaîtra après la prochaine clôture UTC complète.';
-      chartState.querySelector('p').textContent='La série Atlas représente la valeur totale du portefeuille à chaque clôture journalière. Aucun segment intermédiaire n’est inventé entre deux observations.';
+      chartState.querySelector('p').textContent='La série Atlas représente la valeur totale du portefeuille à chaque clôture journalière. Le dernier instantané Spot, lorsqu’il est disponible, sera affiché séparément et relié en pointillés. Aucun point intermédiaire n’est inventé.';
     } else {
       const series=[
-        {symbol:'portfolio',points:visibleDaily,lineClass:'chart-line',pointClass:'chart-last-point',label:'Portefeuille Atlas'},
-        ...(historyComparisons.BTC?[{symbol:'btc',points:visibleBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc',label:'Bitcoin · achat-conservation'}]:[]),
-        ...(historyComparisons.ETH?[{symbol:'eth',points:visibleEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth',label:'Ethereum · achat-conservation'}]:[])
+        {symbol:'portfolio',points:visibleDaily,livePoint:liveSpot,lineClass:'chart-line',pointClass:'chart-last-point',label:'Portefeuille Atlas',liveLinkClass:'chart-live-link',livePointClass:'chart-current-point'},
+        ...(historyComparisons.BTC?[{symbol:'btc',points:visibleBtc,livePoint:liveBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc',label:'Bitcoin · achat-conservation',liveLinkClass:'chart-live-link-btc',livePointClass:'chart-current-point-btc'}]:[]),
+        ...(historyComparisons.ETH?[{symbol:'eth',points:visibleEth,livePoint:liveEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth',label:'Ethereum · achat-conservation',liveLinkClass:'chart-live-link-eth',livePointClass:'chart-current-point-eth'}]:[])
       ].filter(item=>item.points.length>=2);
-      const allPoints=series.flatMap(item=>item.points);
+      const allPoints=series.flatMap(item=>[...item.points,...(item.livePoint?[item.livePoint]:[])]);
       const firstTimestamp=visibleDaily[0].timestamp;
-      const lastTimestamp=visibleDaily[visibleDaily.length-1].timestamp;
+      const lastTimestamp=Math.max(
+        visibleDaily[visibleDaily.length-1].timestamp,
+        ...series.map(item=>item.livePoint?.timestamp||0)
+      );
       const width=1000,height=310,left=150,right=30,top=24,bottom=48;
       const plotWidth=width-left-right,plotHeight=height-top-bottom;
       const xAt=timestamp=>left+(lastTimestamp===firstTimestamp?plotWidth/2:(timestamp-firstTimestamp)/(lastTimestamp-firstTimestamp)*plotWidth);
@@ -622,39 +662,53 @@
         const newSegment=!previous||point.timestamp-previous.timestamp>129600000;
         return (newSegment?'M':'L')+xAt(point.timestamp).toFixed(2)+' '+yAt(Number(BigInt(point.valueMicro))/1e6).toFixed(2);
       }).join(' ');
-      const uniqueDates=[];
-      const seenDates=new Set();
+
+      const axisPoints=[];
+      const dateIndexes=new Map();
       for(const point of visibleDaily) {
         const dateKey=new Date(point.timestamp).toISOString().slice(0,10);
-        if(!seenDates.has(dateKey)){seenDates.add(dateKey);uniqueDates.push(point);}
+        if(!dateIndexes.has(dateKey)) {
+          dateIndexes.set(dateKey,axisPoints.length);
+          axisPoints.push(point);
+        }
       }
-      const tickIndexes=[...new Set([0,Math.floor((uniqueDates.length-1)/3),Math.floor((uniqueDates.length-1)*2/3),uniqueDates.length-1])].sort((a,b)=>a-b);
+      if(liveSpot) {
+        const dateKey=new Date(liveSpot.timestamp).toISOString().slice(0,10);
+        if(dateIndexes.has(dateKey))axisPoints[dateIndexes.get(dateKey)]=liveSpot;
+        else axisPoints.push(liveSpot);
+      }
+      const tickIndexes=[...new Set([0,Math.floor((axisPoints.length-1)/3),Math.floor((axisPoints.length-1)*2/3),axisPoints.length-1])].sort((a,b)=>a-b);
       const crossesYear=new Date(firstTimestamp).getUTCFullYear()!==new Date(lastTimestamp).getUTCFullYear();
       const dateFormatter=new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',...(crossesYear?{year:'numeric'}:{}),timeZone:'UTC'});
       const dates=tickIndexes.map(index=>{
-        const point=uniqueDates[index];
-        const label=dateFormatter.format(new Date(point.timestamp));
-        return '<text x="'+xAt(point.timestamp).toFixed(2)+'" y="'+(height-12)+'" class="chart-axis-label" text-anchor="middle">'+label+'</text>';
+        const point=axisPoints[index];
+        const label=dateFormatter.format(new Date(point.timestamp))+(point.kind==='spot-current'?' · Spot':'');
+        return '<text x="'+xAt(point.timestamp).toFixed(2)+'" y="'+(height-12)+'" class="chart-axis-label" text-anchor="middle">'+fmt.escapeHtml(label)+'</text>';
       }).join('');
-      let chart='<title>Valeur du portefeuille aux clôtures journalières UTC</title><defs><linearGradient id="atelier-history-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2962ff" stop-opacity=".22"/><stop offset="100%" stop-color="#2962ff" stop-opacity="0"/></linearGradient></defs>'+grid;
-      const portfolioPath=pathFor(visibleDaily);
+
+      let chart='<title>Valeur du portefeuille aux clôtures UTC et dernier instantané Spot</title><defs><linearGradient id="atelier-history-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2962ff" stop-opacity=".22"/><stop offset="100%" stop-color="#2962ff" stop-opacity="0"/></linearGradient></defs>'+grid;
       const firstPortfolio=visibleDaily[0],lastPortfolio=visibleDaily[visibleDaily.length-1];
+      const portfolioPath=pathFor(visibleDaily);
       const portfolioHasGaps=visibleDaily.some((point,index)=>index>0&&point.timestamp-visibleDaily[index-1].timestamp>129600000);
       if(!portfolioHasGaps) {
         const area=portfolioPath+' L '+xAt(lastPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' L '+xAt(firstPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' Z';
         chart+='<path d="'+area+'" fill="url(#atelier-history-fill)"/>';
       }
+
       const tooltipDateFormatter=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeZone:'UTC'});
+      const tooltipLocalDateFormatter=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
       historyChartInteraction={
-        portfolioPoints:visibleDaily,
+        portfolioPoints:chartPortfolioPoints,
         benchmarkByTime:{
-          BTC:new Map(visibleBtc.map(point=>[point.timestamp,point.valueMicro])),
-          ETH:new Map(visibleEth.map(point=>[point.timestamp,point.valueMicro]))
+          BTC:new Map(visibleBtcChart.map(point=>[point.timestamp,point.valueMicro])),
+          ETH:new Map(visibleEthChart.map(point=>[point.timestamp,point.valueMicro]))
         },
         width,height,left,right,top,bottom,plotWidth,plotHeight,firstTimestamp,lastTimestamp,xAt,yAt,
-        dateFormatter:tooltipDateFormatter
+        dateFormatter:tooltipDateFormatter,
+        localDateFormatter:tooltipLocalDateFormatter
       };
       historyChartPinned=false;historyChartPointerActive=false;clearHistoryChartSelection();
+
       for(const item of series) {
         const linePath=pathFor(item.points);
         const latest=item.points[item.points.length-1];
@@ -666,28 +720,43 @@
           return '<circle cx="'+x+'" cy="'+y+'" r="7" class="chart-hit-area"><title>'+fmt.escapeHtml(detail)+'</title></circle>';
         }).join('');
         chart+='<circle cx="'+xAt(latest.timestamp).toFixed(2)+'" cy="'+yAt(Number(BigInt(latest.valueMicro))/1e6).toFixed(2)+'" r="4" class="'+item.pointClass+'"/>';
+        if(item.livePoint) {
+          const previous=item.points[item.points.length-1];
+          const linkClass=item.livePoint.stale?item.liveLinkClass+' chart-live-link-stale':item.liveLinkClass;
+          const liveX=xAt(item.livePoint.timestamp),liveY=yAt(Number(BigInt(item.livePoint.valueMicro))/1e6);
+          chart+='<path d="M '+xAt(previous.timestamp).toFixed(2)+' '+yAt(Number(BigInt(previous.valueMicro))/1e6).toFixed(2)+' L '+liveX.toFixed(2)+' '+liveY.toFixed(2)+'" class="'+linkClass+'"><title>Liaison visuelle vers le dernier cours Spot reçu · aucune valeur intermédiaire calculée</title></path>';
+          chart+='<circle cx="'+liveX.toFixed(2)+'" cy="'+liveY.toFixed(2)+'" r="7" class="'+item.livePointClass+(item.livePoint.stale?' chart-current-point-stale':'')+'"><title>Dernière valorisation Spot : '+fmt.escapeHtml(fmt.formatUsdc(item.livePoint.valueMicro))+'</title></circle>';
+        }
       }
+
       chart+='<rect x="'+left+'" y="'+top+'" width="'+plotWidth+'" height="'+plotHeight+'" class="chart-interaction-surface"/>';
       chart+='<g id="history-chart-crosshair" class="chart-crosshair" style="display:none" aria-hidden="true"><line id="history-chart-crosshair-line" x1="0" x2="0" y1="'+top+'" y2="'+(top+plotHeight)+'" class="chart-crosshair-line"/><circle data-crosshair-series="portfolio" r="6" class="chart-crosshair-point"/>'+
-        (historyComparisons.BTC&&visibleBtc.length>=2?'<circle data-crosshair-series="btc" r="5" class="chart-crosshair-point-btc"/>':'')+
-        (historyComparisons.ETH&&visibleEth.length>=2?'<circle data-crosshair-series="eth" r="5" class="chart-crosshair-point-eth"/>':'')+
+        (historyComparisons.BTC&&visibleBtcChart.length>=2?'<circle data-crosshair-series="btc" r="5" class="chart-crosshair-point-btc"/>':'')+
+        (historyComparisons.ETH&&visibleEthChart.length>=2?'<circle data-crosshair-series="eth" r="5" class="chart-crosshair-point-eth"/>':'')+
         '</g>';
       svg.innerHTML=chart+dates;
-      svg.setAttribute('aria-label','Graphique interactif de la valeur totale du portefeuille Atlas'+(selectedBenchmarks.length?' avec comparaison '+comparisonNames:'')+' aux clôtures journalières UTC, en USDC.');
+      svg.setAttribute('aria-label','Graphique interactif de la valeur totale du portefeuille Atlas aux clôtures UTC et au dernier instantané Spot'+(selectedBenchmarks.length?' avec comparaison '+comparisonNames:'')+', en USDC.');
     }
 
     const notices=[];
     if(historyInfo?.truncated)notices.push('Affichage limité aux 1 000 dernières clôtures journalières.');
     if(historyInfo?.errors?.length)notices.push('Données historiques manquantes pour '+historyInfo.errors.map(item=>item.symbol).join(', ')+'. Certains jours peuvent être absents.');
     if(!notices.length)notices.push('La courbe Atlas est reconstruite à partir des transactions et des clôtures Binance Spot UTC.');
-    if(selectedBenchmarks.length)notices.push('Comparaison : achat-conservation fictif du capital initial au premier cours de clôture UTC commun disponible. Le portefeuille et les benchmarks sont comparés sur les mêmes dates.');
+    if(liveSpot) {
+      notices.push('Dernier instantané Spot : '+fmt.formatUsdc(liveSpot.valueMicro)+' · '+fmt.formatDate(new Date(liveSpot.timestamp).toISOString())+(liveSpot.stale?' · cours en cache, valeur non garantie à cet instant.':' · cours reçus récemment.'));
+      notices.push('Le trait en pointillés relie la dernière clôture complète au dernier instantané reçu ; aucun prix intermédiaire n’est inventé.');
+    } else if(currentSpotSnapshot&&currentSpotSnapshot.timestamp<=visibleDaily[visibleDaily.length-1].timestamp) {
+      notices.push('Le dernier cours Spot reçu ne succède pas à la dernière clôture affichée ; aucun point actuel distinct n’est ajouté.');
+    } else {
+      notices.push('Le dernier instantané Spot apparaîtra lorsque les cours nécessaires à la valorisation complète seront reçus.');
+    }
+    if(selectedBenchmarks.length)notices.push('Comparaison : achat-conservation fictif du capital initial au premier cours de clôture UTC commun disponible. Les points Spot BTC/ETH utilisent les mêmes cours récents que le portefeuille lorsqu’ils sont disponibles.');
     notices.push('Une interruption de courbe signale une clôture manquante : aucun point ni rendement n’est interpolé.');
-    if(historyInfo?.updatedAt)notices.push('Dernière réception de données : '+fmt.formatDate(historyInfo.updatedAt)+'.');
-    else notices.push('Aucune nouvelle réception historique confirmée.');
-    if(historyInfo?.checkedAt)notices.push('Dernier contrôle : '+fmt.formatDate(historyInfo.checkedAt)+'.');
+    if(historyInfo?.updatedAt)notices.push('Dernière réception de l’historique : '+fmt.formatDate(historyInfo.updatedAt)+'.');
+    if(historyInfo?.checkedAt)notices.push('Dernier contrôle historique : '+fmt.formatDate(historyInfo.checkedAt)+'.');
     status.textContent=notices.join(' ');
-    statusLabel.textContent=(historyInfo?.truncated||historyInfo?.errors?.length)?'HISTORIQUE PARTIEL':'CLÔTURES JOURNALIÈRES';
-    $('#history-source-label').textContent=historyInfo?.source||'Binance Spot · UTC';
+    statusLabel.textContent=(historyInfo?.truncated||historyInfo?.errors?.length)?'HISTORIQUE PARTIEL':'CLÔTURES UTC + SPOT';
+    $('#history-source-label').textContent=historyInfo?.source||'Binance Spot · clôtures UTC + dernier instantané Spot';
   }
 
   async function refreshPerformanceHistory(force=false) {
