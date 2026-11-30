@@ -66,9 +66,11 @@
       }];
     });
     if(!items.length)throw new Error('Aucun cours de marché valide n’a été reçu.');
+    const updatedAt=fetchedAt||items[0].fetchedAt;
+    if(!updatedAt)throw new Error('Le service de marché n’a fourni aucun horodatage vérifiable.');
     return {
       items,
-      updatedAt:fetchedAt||items[0].fetchedAt||new Date().toISOString(),
+      updatedAt,
       source:'Binance Spot',
       stale:data.stale===true,
       error:typeof data.error==='string'?data.error:null,
