@@ -134,6 +134,19 @@ test('does not migrate a legacy local portfolio after its deletion tombstone was
   assert.equal(loaded.store.getLoadIssue(),null);
 });
 
+test('removes the stale local portfolio when quota prevents writing the deletion marker',()=>{
+  const account='11111111-1111-4111-8111-111111111111';
+  const base=loadStore();
+  const portfolio=base.engine.createPortfolio('2500');
+  const key='atlas-atelier-portfolio-v1:'+account;
+  const loaded=loadStore({seed:{[key]:JSON.stringify(portfolio)},failWrite:true});
+  loaded.store.setUser(account);
+  loaded.store.clear();
+  assert.equal(loaded.values.has(key),false);
+  assert.equal(loaded.store.load(),null);
+  assert.equal(loaded.store.getLoadIssue(),null);
+});
+
 test('a later successful local save supersedes a previous cloud-deletion tombstone',()=>{
   const account='11111111-1111-4111-8111-111111111111';
   const loaded=loadStore();
