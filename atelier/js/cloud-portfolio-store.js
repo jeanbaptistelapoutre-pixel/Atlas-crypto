@@ -125,15 +125,11 @@
 
     const session=createSession(supabaseClient,authenticatedUserId);
     activeSession=session;
-    try {
-      window.AtlasPortfolioStore.setUser(authenticatedUserId);
-    } catch(error) {
-      session.ready=false;
-      throw error;
-    }
 
     session.initializing=(async()=>{
       try {
+        ensureActive(session);
+        await window.AtlasPortfolioStore.setUser(authenticatedUserId);
         ensureActive(session);
         const record=await rpc(session,'get_my_portfolio',{p_portfolio_key:PORTFOLIO_KEY});
         ensureActive(session);
