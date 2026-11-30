@@ -299,6 +299,23 @@ tbody tr:last-child td{border-bottom:0}
 .chart-line{fill:none;stroke:#3975ff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
 .chart-last-point{fill:#a9c1ff;stroke:#2962ff;stroke-width:3}
 .chart-hit-area{fill:transparent;stroke:none;pointer-events:all}
+.chart-interaction-surface{fill:transparent;cursor:crosshair;pointer-events:all;touch-action:pan-y}
+.chart-crosshair{pointer-events:none}
+.chart-crosshair-line{stroke:#9eb8ee;stroke-width:1;stroke-dasharray:4 4;opacity:.8}
+.chart-crosshair-point{fill:#e9f0ff;stroke:#2962ff;stroke-width:3}
+.chart-crosshair-point-btc{fill:#0ecb81;stroke:#0b0e11;stroke-width:2}
+.chart-crosshair-point-eth{fill:#f6465d;stroke:#0b0e11;stroke-width:2}
+.performance-chart-tooltip{position:absolute;z-index:5;width:max-content;min-width:190px;max-width:min(245px,calc(100% - 20px));padding:10px 12px;border:1px solid #40516b;border-radius:5px;background:rgba(13,18,26,.97);box-shadow:0 10px 30px #0008;color:#e8eef8;pointer-events:none;font-variant-numeric:tabular-nums}
+.performance-chart-tooltip[hidden]{display:none!important}
+.chart-tooltip-date{margin-bottom:8px;color:#aebbd0;font-size:9px;font-weight:700;letter-spacing:.03em}
+.chart-tooltip-row{display:flex;align-items:center;justify-content:space-between;gap:15px;margin-top:5px;font-size:10px}
+.chart-tooltip-row span{color:#9ba8bb}
+.chart-tooltip-row strong{color:#f2f5fb;font-size:10px;text-align:right}
+.chart-tooltip-row.atlas strong{color:#a9c1ff}
+.chart-tooltip-row.btc strong{color:#0ecb81}
+.chart-tooltip-row.eth strong{color:#ff7182}
+.chart-tooltip-change{margin-top:8px;padding-top:7px;border-top:1px solid #2b3545;color:#aebbd0;font-size:9px}
+.chart-interaction-hint{margin:7px 0 0;color:#8592a5;font-size:8px;line-height:1.6}
 .history-status{margin:10px 0 0;color:#8f9bab;font-size:9px;line-height:1.7}
 @media(max-width:720px){.performance-stats{gap:6px}.performance-stats>div{padding:11px}.performance-stats strong{font-size:19px}.performance-toolbar{align-items:flex-start;flex-direction:column}.performance-toolbar>span{text-align:left}}
 @media(max-width:480px){.performance-stats{grid-template-columns:1fr 1fr}.performance-stats>div:last-child{grid-column:1/-1}.performance-chart-wrap{overflow-x:auto}#performance-chart{min-width:720px}.performance-chart-state{min-height:180px;padding:20px}}
@@ -309,7 +326,8 @@ tbody tr:last-child td{border-bottom:0}
 
 
 /* Track record comparison: Atlas blue, BTC green, ETH red. */
-.performance-stats{grid-template-columns:repeat(5,minmax(0,1fr))}
+.performance-stats{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.performance-stats>div[hidden]{display:none!important}
 .chart-line-btc{fill:none;stroke:#0ecb81;stroke-width:2.5;stroke-dasharray:7 5;stroke-linecap:round;stroke-linejoin:round}
 .chart-line-eth{fill:none;stroke:#f6465d;stroke-width:2.5;stroke-dasharray:3 5;stroke-linecap:round;stroke-linejoin:round}
 .chart-last-point-btc{fill:#0ecb81;stroke:#0b0e11;stroke-width:2}
@@ -344,10 +362,15 @@ tbody tr:last-child td{border-bottom:0}
 .allocation-status{margin:13px 0 0;color:#8995a6;font-size:8px;line-height:1.6}
 .allocation-unavailable{grid-column:1/-1;padding:12px;border:1px dashed #34405a;color:#a1aab8;font-size:9px;line-height:1.6}
 
-/* Explicit line legend and series-specific styling for the comparative track record. */
-.performance-legend{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin:4px 0 10px}
+/* Optional benchmark controls and interactive daily track record. */
+.performance-legend{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin:4px 0 10px}
 .performance-legend-item{display:inline-flex;align-items:center;gap:7px;color:#aeb8c6;font-size:9px}
-.performance-legend-item[hidden]{display:none}
+.performance-legend-label{margin-left:7px;color:#8995a6;font-size:9px}
+.performance-legend-toggle{display:inline-flex;align-items:center;gap:7px;padding:6px 9px;border:1px solid #303b4e;border-radius:4px;background:#111722;color:#aeb8c6;font:600 9px 'DM Sans',sans-serif;cursor:pointer;transition:background .16s ease,border-color .16s ease,color .16s ease}
+.performance-legend-toggle:hover{border-color:#526b96;color:#e5edff}
+.performance-legend-toggle[aria-pressed="true"]{border-color:#496bb0;background:#1a2943;color:#e5edff}
+.performance-legend-toggle[hidden]{display:none!important}
+.performance-legend-toggle:focus-visible,#performance-chart:focus-visible{outline:2px solid #7da4ff;outline-offset:3px}
 .legend-swatch{display:inline-block;width:19px;height:0;border-top:3px solid}
 .legend-atlas{border-color:#2962ff}
 .legend-btc{border-color:#0ecb81;border-top-style:dashed}
