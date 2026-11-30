@@ -583,6 +583,28 @@ test('excludes non-finite numeric prices from daily and benchmark history',()=>{
   assert.equal(benchmark.points.some(point=>point.timestamp===firstClose),false);
 });
 
+
+test('rejects portfolio creation timestamps too far in the future',()=>{
+  const engine=loadEngine();
+  const portfolio=engine.createPortfolio('10000');
+  const future={...portfolio,createdAt:new Date(Date.now()+6*60*1000).toISOString()};
+  assert.equal(engine.safePortfolio(future),false);
+  const withinClockTolerance={...portfolio,createdAt:new Date(Date.now()+4*60*1000).toISOString()};
+  assert.equal(engine.safePortfolio(withinClockTolerance),true);
+});
+
+test('rejects materially future-dated transactions while tolerating small device clock skew',()=>{
+  const engine=loadEngine();
+  let portfolio=engine.createPortfolio('10000');
+  portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','1000','60000')).portfolio;
+  const future=JSON.parse(JSON.stringify(portfolio));
+  future.transactions[0].timestamp=new Date(Date.now()+6*60*1000).toISOString();
+  assert.equal(engine.safePortfolio(future),false);
+  const withinClockTolerance=JSON.parse(JSON.stringify(portfolio));
+  withinClockTolerance.transactions[0].timestamp=new Date(Date.now()+4*60*1000).toISOString();
+  assert.equal(engine.safePortfolio(withinClockTolerance),true);
+});
+
 test('market quotes are tradable only when the server timestamp is recent, valid and not stale',()=>{
   const engine=loadEngine();
   const now=Date.parse('2026-11-30T21:00:00.000Z');
