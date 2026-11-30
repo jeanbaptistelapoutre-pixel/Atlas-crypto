@@ -435,6 +435,66 @@ test('keeps the portfolio creation marker distinct from a daily close when no ca
   assert.equal(points.some(point=>point.kind==='daily-close'),false);
 });
 
+test('long mixed buy/sell sequences preserve every portfolio accounting invariant',()=>{
+  const engine=loadEngine();
+  const prices={
+    BTC:'60000.12345678',
+    ETH:'2100.87654321',
+    SOL:'145.12345678',
+    XRP:'0.54321098',
+    BNB:'590.12345678',
+    DOGE:'0.12345678',
+    ADA:'0.65432109',
+    LINK:'14.12345678'
+  };
+  const symbols=Object.keys(prices);
+  let portfolio=engine.createPortfolio('10000');
+  for(let step=0;step<180;step++) {
+    const buy=(step%5)<3||!Object.keys(portfolio.assets).length;
+    if(buy) {
+      const symbol=symbols[(step*7+3)%symbols.length];
+      const cash=BigInt(portfolio.cashMicro);
+      const spend=Math.min(25+(step*37)%76,Number(cash/1000000n)-1);
+      if(spend>0) {
+        const preview=engine.previewBuy(portfolio,symbol,String(spend),prices[symbol]);
+        portfolio=engine.applyTrade(portfolio,preview,{source:'deterministic regression'}).portfolio;
+      }
+    } else {
+      const held=Object.keys(portfolio.assets);
+      if(held.length) {
+        const symbol=held[(step*11+1)%held.length];
+        const quantity=BigInt(portfolio.assets[symbol].quantityUnits);
+        const sellUnits=quantity>2000n?quantity/2n:quantity;
+        const preview=engine.previewSell(portfolio,symbol,engine.unitsToString(sellUnits,8,8),prices[symbol]);
+        portfolio=engine.applyTrade(portfolio,preview,{source:'deterministic regression'}).portfolio;
+      }
+    }
+
+    assert.equal(engine.safePortfolio(portfolio),true,'invalid ledger at sequence step '+step);
+    const valuation=engine.valuePortfolio(portfolio,Object.fromEntries(
+      Object.entries(prices).map(([symbol,price])=>[symbol,{price}])
+    ));
+    assert.equal(valuation.complete,true,'incomplete valuation at sequence step '+step);
+    const allocation=engine.buildPortfolioAllocation(portfolio,valuation);
+    assert.equal(allocation.complete,true,'incomplete allocation at sequence step '+step);
+    assert.equal(
+      allocation.items.reduce((sum,item)=>sum+item.shareBps,0),
+      10000,
+      'allocation does not total 100% at sequence step '+step
+    );
+    assert.equal(
+      allocation.items.reduce((sum,item)=>sum+BigInt(item.valueMicro),0n).toString(),
+      valuation.totalValueMicro,
+      'allocation does not reconcile to portfolio value at sequence step '+step
+    );
+    for(const holding of valuation.positions) {
+      assert.ok(BigInt(holding.quantityUnits)>0n,'nonpositive held quantity at sequence step '+step);
+      assert.ok(BigInt(holding.costBasisMicro)>0n,'nonpositive cost basis at sequence step '+step);
+    }
+  }
+  assert.equal(portfolio.transactions.length,180);
+});
+
 test('current Spot chart snapshot uses the exact same total as the live portfolio valuation',()=>{
   const engine=loadEngine();
   let portfolio=engine.createPortfolio('10000');
