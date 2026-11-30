@@ -11,6 +11,7 @@ const assets=[
 ];
 const engineSource=fs.readFileSync(path.join(__dirname,'..','js','portfolio-engine.js'),'utf8');
 const storeSource=fs.readFileSync(path.join(__dirname,'..','js','portfolio-store.js'),'utf8');
+const cloudStoreSource=fs.readFileSync(path.join(__dirname,'..','js','cloud-portfolio-store.js'),'utf8');
 
 function loadStore({seed={},failRead=false,failWrite=false,failRemove=false}={}) {
   const values=new Map(Object.entries(seed));
@@ -34,6 +35,7 @@ function loadStore({seed={},failRead=false,failWrite=false,failRemove=false}={})
   return {
     engine:context.window.AtlasPortfolioEngine,
     store:context.window.AtlasPortfolioStore,
+    context,
     values
   };
 }
@@ -129,4 +131,23 @@ test('does not import one account local portfolio into a different account',()=>
   loaded.store.setUser(accountB);
   assert.equal(loaded.store.load(),null);
   assert.equal(loaded.store.getStorageKey(),'atlas-atelier-portfolio-v1:'+accountB);
+});
+
+test('initializes from the cloud when localStorage is completely blocked',async()=>{
+  const loaded=loadStore({failRead:true,failWrite:true,failRemove:true});
+  const account='11111111-1111-4111-8111-111111111111';
+  const expectedKey='atlas-atelier-portfolio-v1:'+account;
+  const portfolio=loaded.engine.createPortfolio('2500');
+  vm.runInContext(cloudStoreSource,loaded.context,{filename:'cloud-portfolio-store.js'});
+  const client={async rpc(name) {
+    if(name==='get_my_portfolio')return {data:{payload:portfolio,version:3,updated_at:'2026-11-29T15:00:00Z'},error:null};
+    throw new Error('Unexpected RPC '+name);
+  }};
+  const result=await loaded.context.window.AtlasCloudPortfolioStore.initialize(client,account);
+  assert.equal(loaded.store.getStorageKey(),expectedKey);
+  assert.equal(result.source,'cloud');
+  assert.equal(result.version,3);
+  assert.equal(result.portfolio.cashMicro,'2500000000');
+  assert.equal(result.localSaved,false);
+  assert.match(loaded.context.window.AtlasCloudPortfolioStore.getState().localCopyWarning,/copie de secours/);
 });
