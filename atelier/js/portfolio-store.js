@@ -7,36 +7,76 @@
   const deletionMarkerKey=()=>currentKey+DELETED_SUFFIX;
   let lastLoadIssue=null;
   let localStorageUnavailable=false;
+  let legacyMigrationBlocked=false;
+  let userSelectionGeneration=0;
 
-  function setUser(userId) {
-    if(typeof userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
+  async function setUser(userId) {
+    if(typeof userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{12}$/i.test(userId)) {
       throw new Error('Identifiant de compte invalide. Reconnectez-vous pour accéder à votre portefeuille.');
     }
-    const scopedKey=LEGACY_KEY+':'+userId.toLowerCase();
+    const normalizedUserId=userId.toLowerCase();
+    const scopedKey=LEGACY_KEY+':'+normalizedUserId;
+    const selection=++userSelectionGeneration;
+    currentKey=scopedKey;
+    legacyMigrationBlocked=false;
+    lastLoadIssue=null;
+    localStorageUnavailable=false;
+
     try {
       const scopedValue=localStorage.getItem(scopedKey);
       const scopedWasDeleted=localStorage.getItem(scopedKey+DELETED_SUFFIX)==='1';
       const legacyWasDeleted=localStorage.getItem(LEGACY_KEY+DELETED_SUFFIX)==='1';
       const legacyValue=localStorage.getItem(LEGACY_KEY);
       if(!scopedWasDeleted&&!legacyWasDeleted&&scopedValue===null&&legacyValue!==null) {
-        // Claim the unscoped legacy backup before copying it. If removing the
-        // old key later fails, a different account must not import the same
-        // legacy data on this shared browser.
-        let legacyOwner=localStorage.getItem(LEGACY_OWNER_KEY);
-        if(legacyOwner===null) {
-          localStorage.setItem(LEGACY_OWNER_KEY,userId.toLowerCase());
-          legacyOwner=localStorage.getItem(LEGACY_OWNER_KEY);
+        const locks=typeof navigator!=='undefined'?navigator.locks:null;
+        if(!locks||typeof locks.request!=='function') {
+          legacyMigrationBlocked=true;
+          lastLoadIssue='Une ancienne sauvegarde locale est présente. Son import automatique est suspendu car ce navigateur ne fournit pas de verrou inter-onglets fiable. Les données n’ont pas été modifiées. Ouvrez Atlas depuis un navigateur récent sécurisé pour terminer la récupération.';
+          return currentKey;
         }
-        if(legacyOwner===userId.toLowerCase()) {
-          localStorage.setItem(scopedKey,legacyValue);
-          localStorage.removeItem(LEGACY_KEY);
+
+        try {
+          await locks.request('atlas-portfolio-legacy-migration-v1',{mode:'exclusive'},async()=>{
+            if(selection!==userSelectionGeneration)return;
+            // Re-read every key only after acquiring the origin-wide lock. A
+            // different tab may have claimed or moved this legacy backup while
+            // this tab was waiting.
+            const latestScopedValue=localStorage.getItem(scopedKey);
+            const latestScopedWasDeleted=localStorage.getItem(scopedKey+DELETED_SUFFIX)==='1';
+            const latestLegacyWasDeleted=localStorage.getItem(LEGACY_KEY+DELETED_SUFFIX)==='1';
+            const latestLegacyValue=localStorage.getItem(LEGACY_KEY);
+            if(latestScopedWasDeleted||latestLegacyWasDeleted||latestScopedValue!==null||latestLegacyValue===null)return;
+
+            let legacyOwner=localStorage.getItem(LEGACY_OWNER_KEY);
+            if(legacyOwner===null) {
+              localStorage.setItem(LEGACY_OWNER_KEY,normalizedUserId);
+              legacyOwner=localStorage.getItem(LEGACY_OWNER_KEY);
+            }
+            if(legacyOwner!==normalizedUserId)return;
+
+            localStorage.setItem(scopedKey,latestLegacyValue);
+            // Verify ownership again before removing the source key. The Web
+            // Lock serializes cooperating Atlas tabs; this check also fails
+            // closed if another implementation changed the owner marker.
+            if(localStorage.getItem(LEGACY_OWNER_KEY)!==normalizedUserId) {
+              localStorage.removeItem(scopedKey);
+              return;
+            }
+            localStorage.removeItem(LEGACY_KEY);
+          });
+        } catch(error) {
+          if(selection!==userSelectionGeneration)return currentKey;
+          legacyMigrationBlocked=true;
+          lastLoadIssue='L’ancienne sauvegarde locale n’a pas pu être migrée de façon exclusive. Les données sont conservées et aucune copie n’a été attribuée à un autre compte. Rechargez la page puis réessayez.';
+          return currentKey;
         }
       }
-      currentKey=scopedKey;
+      if(selection!==userSelectionGeneration)return currentKey;
       lastLoadIssue=null;
       localStorageUnavailable=false;
       return currentKey;
     } catch(error) {
+      if(selection!==userSelectionGeneration)return currentKey;
       // Local storage is only a recovery copy: do not block cloud initialization
       // when the browser denies access to it.
       currentKey=scopedKey;
@@ -52,7 +92,7 @@
     return window.AtlasPortfolioEngine.safePortfolio(portfolio,assets.map(asset=>asset.symbol));
   }
   function load() {
-    lastLoadIssue=null;
+    if(!legacyMigrationBlocked)lastLoadIssue=null;
     localStorageUnavailable=false;
     let raw;
     try {
@@ -87,6 +127,7 @@
       // A successful new save supersedes a previous deletion marker.
       localStorage.setItem(deletionMarkerKey(),'0');
       lastLoadIssue=null;
+      legacyMigrationBlocked=false;
       localStorageUnavailable=false;
     } catch(error) {
       localStorageUnavailable=true;
@@ -107,6 +148,7 @@
     try {
       localStorage.removeItem(currentKey);
       lastLoadIssue=null;
+      legacyMigrationBlocked=false;
       localStorageUnavailable=false;
     } catch(error) {
       localStorageUnavailable=true;
