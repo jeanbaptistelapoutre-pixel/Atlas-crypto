@@ -139,7 +139,7 @@ for(const status of [418,429]) {
   });
 }
 
-test('does not retry a 403 access-denied response',async()=>{
+test('does not retry a failed market gateway response',async()=>{
   let calls=0;
   const loaded=loadMarketData(async()=>{calls++;return response({error:'market_data_unavailable'},502);});
   await assert.rejects(loaded.api.getMarkets(),/502/);
