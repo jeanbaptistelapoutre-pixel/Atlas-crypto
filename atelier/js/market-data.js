@@ -53,7 +53,7 @@
       if(!item||typeof item!=='object'||typeof item.symbol!=='string')return [];
       const asset=ASSET_BY_SYMBOL.get(item.symbol);
       const price=String(item.price??'');
-      if(!asset||!/^\\d+(?:\\.\\d{1,8})?$/.test(price)||Number(price)<=0)return [];
+      if(!asset||!/^[0-9]+(?:[.][0-9]{1,8})?$/.test(price)||Number(price)<=0)return [];
       const change=typeof item.change24h==='number'&&Number.isFinite(item.change24h)?item.change24h:null;
       const itemTime=typeof item.fetchedAt==='string'&&Number.isFinite(Date.parse(item.fetchedAt))
         ?new Date(item.fetchedAt).toISOString():fetchedAt;
