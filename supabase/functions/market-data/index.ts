@@ -50,6 +50,13 @@ type UpstreamError = Error & {
   retryAfterMs?: number | null;
 };
 
+class MarketDataServiceError extends Error {
+  constructor() {
+    super("Le service centralisé de données de marché est temporairement indisponible.");
+    this.name = "MarketDataServiceError";
+  }
+}
+
 function isAllowedOrigin(origin: string): boolean {
   return origin === "https://atlas-crypto-three.vercel.app" ||
     /^https:\/\/atlas-crypto-[a-z0-9-]+-jeanbaptistelapoutre-6483\.vercel\.app$/.test(origin);
@@ -121,34 +128,56 @@ async function fetchWithTimeout(
 }
 
 async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
-  const response = await fetchWithTimeout(
-    SUPABASE_URL + "/rest/v1/rpc/" + name,
-    {
-      method: "POST",
-      headers: {
-        "apikey": SERVER_API_KEY,
-        "Content-Type": "application/json",
-        "Accept": "application/json",
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(
+      SUPABASE_URL + "/rest/v1/rpc/" + name,
+      {
+        method: "POST",
+        headers: {
+          "apikey": SERVER_API_KEY,
+          "Content-Type": "application/json",
+          "Accept": "application/json",
+        },
+        body: JSON.stringify(args),
       },
-      body: JSON.stringify(args),
-    },
-    8_000,
-  );
+      8_000,
+    );
+  } catch (error) {
+    console.error(
+      "market-data database RPC transport failed",
+      name,
+      error instanceof Error ? error.name : "unknown_error",
+    );
+    throw new MarketDataServiceError();
+  }
   if (!response.ok) {
     const detail = await response.text().catch(() => "");
     console.error("market-data database RPC failed", name, response.status, detail.slice(0, 500));
-    throw new Error("Le cache de données de marché est temporairement indisponible.");
+    throw new MarketDataServiceError();
   }
-  return await response.json() as T;
+  try {
+    return await response.json() as T;
+  } catch {
+    console.error("market-data database RPC returned invalid JSON", name);
+    throw new MarketDataServiceError();
+  }
 }
 
 async function readCache(cacheKey: string): Promise<CacheEntry | null> {
   const result = await rpc<CacheEntry | null>("market_data_cache_read", {
     p_cache_key: cacheKey,
   });
-  if (!result || typeof result !== "object") return null;
-  if (!("payload" in result) || !("fetchedAt" in result) ||
-    !("expiresAt" in result) || !("staleUntil" in result)) return null;
+  if (result === null) return null;
+  if (!result || typeof result !== "object" || !("payload" in result) ||
+    !("fetchedAt" in result) || !("expiresAt" in result) || !("staleUntil" in result) ||
+    typeof result.fetchedAt !== "string" || !Number.isFinite(Date.parse(result.fetchedAt)) ||
+    typeof result.expiresAt !== "string" || !Number.isFinite(Date.parse(result.expiresAt)) ||
+    typeof result.staleUntil !== "string" || !Number.isFinite(Date.parse(result.staleUntil)) ||
+    Date.parse(result.expiresAt) > Date.parse(result.staleUntil)) {
+    console.error("market-data cache RPC returned a malformed cache record", cacheKey);
+    throw new MarketDataServiceError();
+  }
   return result;
 }
 
@@ -319,7 +348,18 @@ function staleTicker(entry: CacheEntry, error: unknown): Response {
 
 async function getTickers(force: boolean): Promise<Response> {
   const key = "ticker:all";
-  const entry = await readCache(key);
+  let entry: CacheEntry | null;
+  try {
+    entry = await readCache(key);
+  } catch (error) {
+    if (error instanceof MarketDataServiceError) {
+      return jsonResponse({
+        error: "market_data_service_unavailable",
+        message: "Le service de données de marché est temporairement indisponible. Réessayez dans quelques instants.",
+      }, 503, new Headers(), { "Retry-After": "5" });
+    }
+    throw error;
+  }
   if (!force && cacheFresh(entry)) {
     return jsonResponse({
       items: entry?.payload ?? [],
@@ -462,6 +502,7 @@ async function getHistory(
       newestFetchedAt = !newestFetchedAt || fetchedAt > newestFetchedAt ? fetchedAt : newestFetchedAt;
       latestCheckAt = new Date().toISOString();
     } catch (error) {
+      if (error instanceof MarketDataServiceError) throw error;
       const upstreamError = error as UpstreamError;
       const message = error instanceof Error ? error.message : "Historique indisponible.";
       if (cacheStaleUsable(entry)) {
@@ -551,8 +592,11 @@ async function handleRequest(req: Request): Promise<Response> {
       headers.forEach((value, key) => responseHeaders.set(key, value));
       return new Response(response.body, { status: response.status, headers: responseHeaders });
     } catch (error) {
-      if (error instanceof Error && error.message.includes("cache")) {
-        return jsonResponse({ error: "market_data_cache_unavailable" }, 503, headers);
+      if (error instanceof MarketDataServiceError) {
+        return jsonResponse({
+          error: "market_data_service_unavailable",
+          message: "Le service centralisé de données de marché est temporairement indisponible. Les données en cache locales sont conservées.",
+        }, 503, headers, { "Retry-After": "5" });
       }
       return jsonResponse({
         error: "invalid_history_request",
