@@ -5,6 +5,7 @@
   let currentKey=LEGACY_KEY;
   const deletionMarkerKey=()=>currentKey+DELETED_SUFFIX;
   let lastLoadIssue=null;
+  let localStorageUnavailable=false;
 
   function setUser(userId) {
     if(typeof userId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(userId)) {
@@ -22,11 +23,13 @@
       }
       currentKey=scopedKey;
       lastLoadIssue=null;
+      localStorageUnavailable=false;
       return currentKey;
     } catch(error) {
       // Local storage is only a recovery copy: do not block cloud initialization
       // when the browser denies access to it.
       currentKey=scopedKey;
+      localStorageUnavailable=true;
       lastLoadIssue='Le stockage local est inaccessible. Le portefeuille sera chargé depuis votre compte en ligne, mais la copie de secours du navigateur ne peut pas être préparée.';
       return currentKey;
     }
@@ -39,23 +42,33 @@
   }
   function load() {
     lastLoadIssue=null;
+    localStorageUnavailable=false;
+    let raw;
     try {
       if(localStorage.getItem(deletionMarkerKey())==='1')return null;
-      const raw=localStorage.getItem(currentKey);
-      if(raw===null)return null;
-      const data=JSON.parse(raw);
-      if(!isValidPortfolio(data)) {
-        lastLoadIssue='Un portefeuille est bien présent dans ce navigateur, mais ses données ne passent pas les contrôles de cohérence. Elles n’ont pas été supprimées. Importez une sauvegarde valide avant de repartir de zéro.';
-        return null;
-      }
-      return data;
+      raw=localStorage.getItem(currentKey);
     } catch(error) {
-      lastLoadIssue='Les données du portefeuille n’ont pas pu être lues depuis ce navigateur. Elles n’ont pas été supprimées. Essayez d’importer une sauvegarde avant de les remplacer.';
+      localStorageUnavailable=true;
+      lastLoadIssue='Le stockage local est inaccessible. Le portefeuille peut être utilisé depuis le cloud, mais la copie de secours du navigateur ne peut pas être lue.';
+      console.warn('Atelier : stockage local inaccessible.',error);
+      return null;
+    }
+    if(raw===null)return null;
+    let data;
+    try { data=JSON.parse(raw); }
+    catch(error) {
+      lastLoadIssue='Un portefeuille est bien présent dans ce navigateur, mais son fichier local est illisible. Les données existantes n’ont pas été supprimées. Importez une sauvegarde valide ou récupérez la version cloud.';
       console.warn('Atelier : portefeuille local illisible.',error);
       return null;
     }
+    if(!isValidPortfolio(data)) {
+      lastLoadIssue='Un portefeuille est bien présent dans ce navigateur, mais ses données ne passent pas les contrôles de cohérence. Elles n’ont pas été supprimées. Importez une sauvegarde valide avant de repartir de zéro.';
+      return null;
+    }
+    return data;
   }
   function getLoadIssue() { return lastLoadIssue; }
+  function isStorageUnavailable() { return localStorageUnavailable; }
   function save(portfolio) {
     if(!isValidPortfolio(portfolio))throw new Error('Les données du portefeuille ne sont pas valides.');
     try {
@@ -63,7 +76,9 @@
       // A successful new save supersedes a previous deletion marker.
       localStorage.setItem(deletionMarkerKey(),'0');
       lastLoadIssue=null;
+      localStorageUnavailable=false;
     } catch(error) {
+      localStorageUnavailable=true;
       throw new Error('Le navigateur ne peut pas enregistrer la copie de secours du portefeuille. La version en ligne reste la référence.');
     }
   }
@@ -81,7 +96,9 @@
     try {
       localStorage.removeItem(currentKey);
       lastLoadIssue=null;
+      localStorageUnavailable=false;
     } catch(error) {
+      localStorageUnavailable=true;
       if(!markerWritten) {
         throw new Error('La copie locale n’a pas pu être supprimée et son marqueur de suppression n’a pas pu être enregistré. Vérifiez le stockage du navigateur.');
       }
@@ -97,7 +114,7 @@
     return parsed;
   }
   window.AtlasPortfolioStore={
-    load,save,clear,parseBackup,getLoadIssue,setUser,
+    load,save,clear,parseBackup,getLoadIssue,isStorageUnavailable,setUser,
     getStorageKey:()=>currentKey,
     storageKey:LEGACY_KEY
   };
