@@ -39,7 +39,7 @@ function loadCloud({localPortfolio=null,remote=null,failSave=null,failDelete=nul
   const window={AtlasPortfolioStore:store};
   const context=vm.createContext({window,console,Promise,Error,Number,JSON,String});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'..','js','cloud-portfolio-store.js'),'utf8'),context);
-  return {api:window.AtlasCloudPortfolioStore,store,client,calls,getLocal:()=>local,getRemote:()=>remoteRecord};
+  return {api:window.AtlasCloudPortfolioStore,store,client,calls,window,getLocal:()=>local,getRemote:()=>remoteRecord};
 }
 const account='11111111-1111-4111-8111-111111111111';
 const sample={schemaVersion:1,createdAt:'2026-11-28T12:00:00.000Z',transactions:[],cashMicro:'10000000000'};
@@ -109,14 +109,18 @@ test('confirms cloud deletion when local cleanup fails and reports the recoverab
 test('a cloud deletion tombstone blocks an old local backup on another device',async()=>{
   const staleLocal={...sample,cashMicro:'7500000000'};
   const remoteDeletion={deleted:true,version:9,updated_at:'2026-11-30T22:30:00Z'};
-  const loaded=loadCloud({localPortfolio:staleLocal,remote:remoteDeletion});
+  const loaded=loadCloud({localPortfolio:staleLocal,remote:remoteDeletion,failClear:new Error('Storage access denied')});
   const result=await loaded.api.initialize(loaded.client,account);
   assert.equal(result.source,'cloud-deleted');
   assert.equal(result.portfolio,null);
   assert.equal(result.version,9);
-  assert.equal(loaded.getLocal(),null);
+  assert.equal(loaded.getLocal().cashMicro,'7500000000','failed local cleanup leaves the backup physically present');
   assert.equal(loaded.getRemote().deleted,true);
   assert.equal(loaded.calls.some(call=>call.name==='save_my_portfolio'),false);
+  assert.equal(loaded.window.AtlasInitialPortfolio,null);
+  const reopened=await loaded.api.initialize(loaded.client,account);
+  assert.equal(reopened.source,'already-loaded');
+  assert.equal(reopened.portfolio,null,'an explicit null must not fall through to the stale local backup');
 });
 
 test('a new portfolio explicitly reactivates a deleted cloud row with its tombstone version',async()=>{
