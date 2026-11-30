@@ -95,8 +95,10 @@
         retryAfterMs:Number.isFinite(item.retryAfterMs)?item.retryAfterMs:null
       })),
       source:data.sources?.[asset.symbol]||'unknown',
-      updatedAt:typeof data.updatedAt==='string'?data.updatedAt:null,
-      checkedAt:typeof data.checkedAt==='string'?data.checkedAt:null
+      updatedAt:typeof data.updatedAt==='string'&&Number.isFinite(Date.parse(data.updatedAt))&&Date.parse(data.updatedAt)<=now
+        ?new Date(Date.parse(data.updatedAt)).toISOString():null,
+      checkedAt:typeof data.checkedAt==='string'&&Number.isFinite(Date.parse(data.checkedAt))&&Date.parse(data.checkedAt)<=now
+        ?new Date(Date.parse(data.checkedAt)).toISOString():null
     };
   }
 
@@ -153,7 +155,16 @@
             errors.push(...response.errors);
             if(response.errors.some(item=>item.status===418||item.status===429))rateLimitDetected=true;
           } else if(response.rows.length) {
-            cache.lastSuccessAt=response.updatedAt||new Date().toISOString();
+            if(response.updatedAt) {
+              cache.lastSuccessAt=response.updatedAt;
+            } else {
+              errors.push({
+                symbol,
+                message:'Le service historique a retourné des clôtures sans horodatage de réception vérifiable.',
+                status:null,
+                retryAfterMs:null
+              });
+            }
           }
         } catch(error) {
           errors.push({symbol,message:error.message,status:Number.isInteger(error.status)?error.status:null,retryAfterMs:Number.isFinite(error.retryAfterMs)?error.retryAfterMs:null});
