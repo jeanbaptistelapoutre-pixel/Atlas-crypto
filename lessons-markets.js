@@ -421,13 +421,14 @@ function initChapter13Interactions() {
       });
       return [...rows.values()].sort((a,b)=>b.price-a.price).map(row=>({...row,delta:row.buy-row.sell,total:row.buy+row.sell}));
     };
-    const totals = [1,2,3].map(p => {
+    const calculateTotals = () => [1,2,3].map(p => {
       const entries=trades.filter(t=>t.period===p);
       const buy=entries.filter(t=>getSide(t)==='buy').reduce((s,t)=>s+t.qty,0);
       const sell=entries.filter(t=>getSide(t)==='sell').reduce((s,t)=>s+t.qty,0);
       return {period:p,buy,sell,delta:buy-sell};
     });
     const render = () => {
+      const totals = calculateTotals();
       const selected=Number(period.value);
       const selectedTotals=totals[selected-1];
       const start=Number(anchor.value);
