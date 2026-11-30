@@ -104,9 +104,21 @@
     return enqueue(async()=>{
       if(version>0)await rpc('delete_my_portfolio',{p_expected_version:version,p_portfolio_key:PORTFOLIO_KEY});
       version=0;updatedAt=null;
-      window.AtlasPortfolioStore.clear();
-      lastLocalCopyWarning=null;
-      return {deleted:true};
+      try {
+        window.AtlasPortfolioStore.clear();
+        lastLocalCopyWarning=null;
+      } catch(error) {
+        // Cloud deletion is already committed. A failed best-effort local
+        // cleanup must not make the user believe the cloud portfolio remains.
+        lastLocalCopyWarning=error instanceof Error
+          ? error.message
+          : "La copie locale de secours n’a pas pu être supprimée.";
+      }
+      return {
+        deleted:true,
+        localCleared:!lastLocalCopyWarning,
+        localWarning:lastLocalCopyWarning
+      };
     });
   }
   window.AtlasCloudPortfolioStore={
