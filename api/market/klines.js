@@ -32,7 +32,7 @@ async function handler(req, res) {
     const candles = sanitizeKlinePayload(payload);
 
     setPublicCacheHeaders(res, 1800, 3600);
-    return res.status(200).json(candles);
+    return res.status(200).json({ candles, updatedAt: new Date().toISOString(), source: 'Binance Spot · clôtures journalières UTC' });
   } catch (error) {
     return upstreamFailure(res, error);
   }
