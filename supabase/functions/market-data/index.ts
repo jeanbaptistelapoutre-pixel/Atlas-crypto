@@ -121,10 +121,28 @@ async function fetchWithTimeout(
     // able to wait indefinitely on a stalled upstream or database response.
     const response = await fetch(input, { ...init, signal: controller.signal });
     const body = response.body ? await response.arrayBuffer() : null;
+    // The fetched body may have been transparently decompressed by the runtime.
+    // Do not carry over length/encoding or hop-by-hop headers from the original
+    // wire response when constructing a new Response around those bytes.
+    const headers = new Headers(response.headers);
+    for (const name of [
+      "content-encoding",
+      "content-length",
+      "transfer-encoding",
+      "connection",
+      "keep-alive",
+      "proxy-authenticate",
+      "proxy-authorization",
+      "te",
+      "trailer",
+      "upgrade",
+    ]) {
+      headers.delete(name);
+    }
     return new Response(body, {
       status: response.status,
       statusText: response.statusText,
-      headers: response.headers,
+      headers,
     });
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
@@ -433,8 +451,9 @@ function validateCachedTickers(payload: unknown, fetchedAt: string): Array<Recor
     const asset = ASSET_BY_SYMBOL.get(item.symbol as never);
     const price = typeof item.price === "string" ? item.price : "";
     if (!asset || !/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price) || !Number.isFinite(Number(price)) || Number(price) <= 0) continue;
-    const rawFetchedAt = typeof item.fetchedAt === "string" && Number.isFinite(Date.parse(item.fetchedAt))
-      ? new Date(item.fetchedAt).toISOString()
+    const itemFetchedAt = typeof item.fetchedAt === "string" ? Date.parse(item.fetchedAt) : NaN;
+    const rawFetchedAt = Number.isFinite(itemFetchedAt) && itemFetchedAt > 0 && itemFetchedAt <= Date.now()
+      ? new Date(itemFetchedAt).toISOString()
       : fetchedAt;
     const change = typeof item.change24h === "number" && Number.isFinite(item.change24h)
       ? item.change24h
