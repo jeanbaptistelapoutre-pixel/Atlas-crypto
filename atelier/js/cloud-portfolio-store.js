@@ -85,6 +85,7 @@
     session.version=nextVersion;
     session.updatedAt=data.updated_at||null;
     if(isActive(session)) {
+      window.AtlasInitialPortfolio=portfolio;
       try {
         window.AtlasPortfolioStore.save(portfolio);
         session.localCopyWarning=null;
@@ -111,7 +112,9 @@
     if(activeSession&&activeSession.userId===authenticatedUserId&&activeSession.client===supabaseClient) {
       if(activeSession.ready) {
         return {
-          portfolio:window.AtlasInitialPortfolio??window.AtlasPortfolioStore.load(),
+          portfolio:Object.prototype.hasOwnProperty.call(window,'AtlasInitialPortfolio')
+            ?window.AtlasInitialPortfolio
+            :window.AtlasPortfolioStore.load(),
           source:'already-loaded',
           version:activeSession.version,
           updatedAt:activeSession.updatedAt
@@ -140,6 +143,7 @@
             ensureActive(session);
             session.version=deleted.version;
             session.updatedAt=deleted.updatedAt;
+            window.AtlasInitialPortfolio=null;
             try {
               window.AtlasPortfolioStore.clear();
               session.localCopyWarning=null;
@@ -163,6 +167,7 @@
           ensureActive(session);
           session.version=remote.version;
           session.updatedAt=remote.updatedAt;
+          window.AtlasInitialPortfolio=remote.portfolio;
           try {
             window.AtlasPortfolioStore.save(remote.portfolio);
             session.localCopyWarning=null;
@@ -198,6 +203,7 @@
           };
         }
         if(localIssue)session.localCopyWarning=localIssue;
+        window.AtlasInitialPortfolio=null;
         ensureActive(session);
         session.ready=true;
         return {
@@ -267,6 +273,7 @@
           localWarning:'La session du compte a changé ; la copie locale actuelle n’a pas été supprimée.'
         };
       }
+      window.AtlasInitialPortfolio=null;
       try {
         window.AtlasPortfolioStore.clear();
         session.localCopyWarning=null;
