@@ -19,6 +19,22 @@ declare
   v_test_portfolio_key text := 'validation-rpc-test-20261130';
   v_error_message text;
 begin
+  if not exists (
+    select 1
+    from pg_catalog.pg_proc p
+    where p.oid='private.validate_portfolio_payload(jsonb)'::regprocedure
+      and p.provolatile='s'
+  ) then
+    raise exception 'portfolio validation test failed: validator volatility must be STABLE';
+  end if;
+
+  if has_schema_privilege('anon','private','USAGE')
+    or has_schema_privilege('authenticated','private','USAGE')
+    or has_function_privilege('anon','private.validate_portfolio_payload(jsonb)','EXECUTE')
+    or has_function_privilege('authenticated','private.validate_portfolio_payload(jsonb)','EXECUTE') then
+    raise exception 'portfolio validation test failed: private validator is exposed to browser roles';
+  end if;
+
   v_empty := pg_catalog.jsonb_build_object(
     'schemaVersion', 1,
     'createdAt', '2026-11-30T10:00:00.000Z',
