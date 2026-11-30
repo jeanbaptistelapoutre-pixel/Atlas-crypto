@@ -47,7 +47,7 @@ test('loads ticker data through the authenticated Edge Function and preserves th
   const loaded=loadMarketData(async(name,options)=>{
     calls++;
     assert.equal(name,'market-data');
-    assert.deepEqual(options.body,{action:'ticker',force:false});
+    assert.equal(JSON.stringify(options.body),JSON.stringify({action:'ticker',force:false}));
     return {data:payload(),error:null};
   });
   const first=await loaded.api.getMarkets();
@@ -80,7 +80,7 @@ test('forced refresh bypasses the in-memory cache but still uses the shared Edge
     calls++;
     assert.equal(name,'market-data');
     assert.equal(options.body.action,'ticker');
-    assert.equal(options.body.force,true);
+    assert.equal(options.body.force,calls===2);
     return {data:payload(),error:null};
   });
   await loaded.api.getMarkets();
