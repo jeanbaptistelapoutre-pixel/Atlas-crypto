@@ -13,8 +13,25 @@ const engineSource=fs.readFileSync(path.join(__dirname,'..','js','portfolio-engi
 const storeSource=fs.readFileSync(path.join(__dirname,'..','js','portfolio-store.js'),'utf8');
 const cloudStoreSource=fs.readFileSync(path.join(__dirname,'..','js','cloud-portfolio-store.js'),'utf8');
 
-function loadStore({seed={},failRead=false,failWrite=false,failRemove=false}={}) {
-  const values=new Map(Object.entries(seed));
+function createLockManager() {
+  const queues=new Map();
+  return {
+    request(name,options,callback) {
+      const previous=queues.get(name)||Promise.resolve();
+      let release;
+      const gate=new Promise(resolve=>{release=resolve;});
+      const queued=previous.then(()=>gate);
+      queues.set(name,queued);
+      return previous.then(()=>callback({name,mode:options?.mode||'exclusive'})).finally(()=>{
+        release();
+        if(queues.get(name)===queued)queues.delete(name);
+      });
+    }
+  };
+}
+
+function loadStore({seed={},failRead=false,failWrite=false,failRemove=false,values:sharedValues,locks=createLockManager()}={}) {
+  const values=sharedValues||new Map(Object.entries(seed));
   const localStorage={
     getItem(key) {
       if(failRead)throw new Error('Storage access denied');
@@ -29,7 +46,7 @@ function loadStore({seed={},failRead=false,failWrite=false,failRemove=false}={})
       values.delete(key);
     }
   };
-  const context=vm.createContext({window:{AtlasMarketData:{assets}},localStorage,console});
+  const context=vm.createContext({window:{AtlasMarketData:{assets}},localStorage,console,navigator:locks?{locks}:{}});
   vm.runInContext(engineSource,context,{filename:'portfolio-engine.js'});
   vm.runInContext(storeSource,context,{filename:'portfolio-store.js'});
   return {
@@ -110,10 +127,10 @@ test('clear removes only the portfolio key and resets the storage warning',()=>{
 });
 
 
-test('a cloud deletion tombstone prevents a stale local portfolio from being resurrected when removeItem fails',()=>{
+test('a cloud deletion tombstone prevents a stale local portfolio from being resurrected when removeItem fails',async()=>{
   const account='11111111-1111-4111-8111-111111111111';
   const loaded=loadStore({failRemove:true});
-  loaded.store.setUser(account);
+  await loaded.store.setUser(account);
   const portfolio=loaded.engine.createPortfolio('2500');
   loaded.store.save(portfolio);
   const key=loaded.store.getStorageKey();
@@ -124,51 +141,51 @@ test('a cloud deletion tombstone prevents a stale local portfolio from being res
   assert.equal(loaded.store.getLoadIssue(),null);
 });
 
-test('distinguishes blocked localStorage from a corrupt local portfolio',()=>{
+test('distinguishes blocked localStorage from a corrupt local portfolio',async()=>{
   const account='11111111-1111-4111-8111-111111111111';
   const blocked=loadStore({failRead:true});
-  blocked.store.setUser(account);
+  await blocked.store.setUser(account);
   blocked.store.load();
   assert.equal(blocked.store.isStorageUnavailable(),true);
   assert.match(blocked.store.getLoadIssue(),/stockage local est inaccessible/i);
 
   const key='atlas-atelier-portfolio-v1:'+account;
   const corrupt=loadStore({seed:{[key]:'not-valid-json'}});
-  corrupt.store.setUser(account);
+  await corrupt.store.setUser(account);
   corrupt.store.load();
   assert.equal(corrupt.store.isStorageUnavailable(),false);
   assert.match(corrupt.store.getLoadIssue(),/illisible/i);
 });
 
-test('does not migrate a legacy local portfolio after its deletion tombstone was recorded',()=>{
+test('does not migrate a legacy local portfolio after its deletion tombstone was recorded',async()=>{
   const account='11111111-1111-4111-8111-111111111111';
   const loaded=loadStore({seed:{
     'atlas-atelier-portfolio-v1':'old-legacy-portfolio',
     'atlas-atelier-portfolio-v1:cloud-deleted':'1'
   }});
-  loaded.store.setUser(account);
+  await loaded.store.setUser(account);
   assert.equal(loaded.store.load(),null);
   assert.equal(loaded.values.has('atlas-atelier-portfolio-v1:'+account),false);
   assert.equal(loaded.store.getLoadIssue(),null);
 });
 
-test('removes the stale local portfolio when quota prevents writing the deletion marker',()=>{
+test('removes the stale local portfolio when quota prevents writing the deletion marker',async()=>{
   const account='11111111-1111-4111-8111-111111111111';
   const base=loadStore();
   const portfolio=base.engine.createPortfolio('2500');
   const key='atlas-atelier-portfolio-v1:'+account;
   const loaded=loadStore({seed:{[key]:JSON.stringify(portfolio)},failWrite:true});
-  loaded.store.setUser(account);
+  await loaded.store.setUser(account);
   loaded.store.clear();
   assert.equal(loaded.values.has(key),false);
   assert.equal(loaded.store.load(),null);
   assert.equal(loaded.store.getLoadIssue(),null);
 });
 
-test('a later successful local save supersedes a previous cloud-deletion tombstone',()=>{
+test('a later successful local save supersedes a previous cloud-deletion tombstone',async()=>{
   const account='11111111-1111-4111-8111-111111111111';
   const loaded=loadStore();
-  loaded.store.setUser(account);
+  await loaded.store.setUser(account);
   const first=loaded.engine.createPortfolio('1000');
   loaded.store.save(first);
   loaded.store.clear();
@@ -179,23 +196,23 @@ test('a later successful local save supersedes a previous cloud-deletion tombsto
   assert.equal(JSON.stringify(loaded.store.load()),JSON.stringify(next));
 });
 
-test('scopes local portfolio storage to the authenticated account and migrates the legacy key once',()=>{
+test('scopes local portfolio storage to the authenticated account and migrates the legacy key once',async()=>{
   const loaded=loadStore();
   const accountA='11111111-1111-4111-8111-111111111111';
   const accountB='22222222-2222-4222-8222-222222222222';
   const portfolio=loaded.engine.createPortfolio('2500');
   loaded.store.save(portfolio);
-  loaded.store.setUser(accountA);
+  await loaded.store.setUser(accountA);
   assert.equal(loaded.store.getStorageKey(),'atlas-atelier-portfolio-v1:'+accountA);
   assert.equal(JSON.stringify(loaded.store.load()),JSON.stringify(portfolio));
   assert.equal(loaded.values.has('atlas-atelier-portfolio-v1'),false);
-  loaded.store.setUser(accountB);
+  await loaded.store.setUser(accountB);
   assert.equal(loaded.store.load(),null);
   assert.equal(loaded.store.getLoadIssue(),null);
 });
 
 
-test('does not migrate a partially moved legacy backup into another account when legacy cleanup fails',()=>{
+test('does not migrate a partially moved legacy backup into another account when legacy cleanup fails',async()=>{
   const accountA='11111111-1111-4111-8111-111111111111';
   const accountB='22222222-2222-4222-8222-222222222222';
   const base=loadStore();
@@ -208,30 +225,30 @@ test('does not migrate a partially moved legacy backup into another account when
   const loaded=loadStore({seed:{[legacyKey]:raw},failRemove:true});
 
   // The account-scoped copy and owner marker succeed, but removing the old key fails.
-  loaded.store.setUser(accountA);
+  await loaded.store.setUser(accountA);
   assert.equal(loaded.values.get(ownerKey),accountA);
   assert.equal(loaded.values.get(accountAKey),raw);
   assert.equal(loaded.values.get(legacyKey),raw);
 
   // A second account must not claim the same unscoped legacy data.
-  loaded.store.setUser(accountB);
+  await loaded.store.setUser(accountB);
   assert.equal(loaded.store.getStorageKey(),accountBKey);
   assert.equal(loaded.store.load(),null);
   assert.equal(loaded.values.has(accountBKey),false);
   assert.equal(loaded.values.get(ownerKey),accountA);
 
   // The original account can still recover its migrated copy.
-  loaded.store.setUser(accountA);
+  await loaded.store.setUser(accountA);
   assert.equal(JSON.stringify(loaded.store.load()),JSON.stringify(portfolio));
 });
 
-test('does not import one account local portfolio into a different account',()=>{
+test('does not import one account local portfolio into a different account',async()=>{
   const loaded=loadStore();
   const accountA='11111111-1111-4111-8111-111111111111';
   const accountB='22222222-2222-4222-8222-222222222222';
   const portfolio=loaded.engine.createPortfolio('2500');
-  loaded.store.setUser(accountA);loaded.store.save(portfolio);
-  loaded.store.setUser(accountB);
+  await loaded.store.setUser(accountA);loaded.store.save(portfolio);
+  await loaded.store.setUser(accountB);
   assert.equal(loaded.store.load(),null);
   assert.equal(loaded.store.getStorageKey(),'atlas-atelier-portfolio-v1:'+accountB);
 });
