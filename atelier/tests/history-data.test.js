@@ -35,7 +35,8 @@ function portfolio(createdAt,transactions=[]) {
 }
 function response(payload,status=200,headers={}) {
   const normalized=Object.fromEntries(Object.entries(headers).map(([key,value])=>[key.toLowerCase(),String(value)]));
-  return {ok:status>=200&&status<300,status,json:async()=>payload,headers:{get:name=>normalized[String(name).toLowerCase()]??null}};
+  const body=Array.isArray(payload)?{candles:payload,updatedAt:'2026-11-28T13:59:59.000Z',source:'Binance Spot · clôtures journalières UTC'}:payload;
+  return {ok:status>=200&&status<300,status,json:async()=>body,headers:{get:name=>normalized[String(name).toLowerCase()]??null}};
 }
 
 test('sanitizes the history cache: sorts closes, deduplicates timestamps and rejects invalid or future prices',async()=>{
