@@ -273,9 +273,8 @@ function historyCacheNeedsLatestClose(rows: Array<[number, string]>, createdAt: 
 }
 
 function historyCacheTtlSeconds(rows: Array<[number, string]>, rangeStart: number, now = Date.now()): number {
-  const latestExpectedClose = Math.floor(now / DAY_MS) * DAY_MS - 1;
   if (historyCacheNeedsBackfill(rows, rangeStart) ||
-    (rangeStart <= latestExpectedClose && (!rows.length || rows[rows.length - 1][0] < latestExpectedClose))) {
+    historyCacheNeedsLatestClose(rows, rangeStart, now)) {
     return 300;
   }
   const nextClosePlusGrace = Math.floor(now / DAY_MS) * DAY_MS + DAY_MS - 1 + 120_000;
