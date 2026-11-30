@@ -311,7 +311,15 @@ test('does not auto-migrate a legacy backup when inter-tab locks are unavailable
   assert.equal(loaded.store.load(),null);
   assert.match(loaded.store.getLoadIssue(),/verrou inter-onglets fiable/i);
   assert.equal(loaded.values.get(legacyKey),raw,'the legacy data remains untouched');
-  assert.equal(loaded.values.has(legacyKey+':'+account),false,'no account claims the backup without an exclusive lock');
+  assert.equal(loaded.values.get(legacyKey+':legacy-owner'),'__atlas_legacy_manual_recovery_required__','a stable quarantine marker prevents later automatic reassignment');
+
+  const laterBrowser=loadStore({values:loaded.values,locks:createLockManager()});
+  const otherAccount='22222222-2222-4222-8222-222222222222';
+  await laterBrowser.store.setUser(otherAccount);
+  assert.equal(laterBrowser.store.load(),null);
+  assert.match(laterBrowser.store.getLoadIssue(),/quarantaine/i);
+  assert.equal(loaded.values.get(legacyKey),raw,'a later compatible browser still preserves the quarantined backup');
+  assert.equal(loaded.values.has(legacyKey+':'+otherAccount),false,'the quarantined backup is never assigned to a later account');
 });
 
 test('does not import one account local portfolio into a different account',async()=>{
