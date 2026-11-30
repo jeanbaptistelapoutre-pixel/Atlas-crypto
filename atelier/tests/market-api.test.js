@@ -137,7 +137,7 @@ test('klines endpoint accepts one supported symbol and fixes Binance interval an
   assert.equal(upstream.searchParams.has('startTime'), false);
   assert.equal(upstream.searchParams.has('endTime'), false);
   assert.deepEqual(res.body, [[now - 86400000 - 1, '1.5'], [now - 1, '1.7']]);
-  assert.equal(res.headers['vercel-cdn-cache-control'], 'public, s-maxage=3600, stale-while-revalidate=21600');
+  assert.equal(res.headers['vercel-cdn-cache-control'], 'public, s-maxage=1800, stale-while-revalidate=3600');
 });
 
 test('klines endpoint rejects unsupported symbols and arbitrary parameters before fetching', async () => {
