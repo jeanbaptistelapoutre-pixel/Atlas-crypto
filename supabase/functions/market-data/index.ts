@@ -170,11 +170,17 @@ async function acquireSlot(): Promise<{ acquired: boolean; token?: string; retry
   return await rpc("market_data_acquire_upstream_slot", { p_lease_ms: LEASE_MS });
 }
 
-async function releaseSlot(token: string, status: number | null, retryAfterMs: number | null): Promise<void> {
+async function releaseSlot(
+  token: string,
+  status: number | null,
+  retryAfterMs: number | null,
+  minIntervalMs: number,
+): Promise<void> {
   await rpc("market_data_release_upstream_slot", {
     p_lease_token: token,
     p_http_status: status,
     p_retry_after_ms: retryAfterMs,
+    p_min_interval_ms: minIntervalMs,
   });
 }
 
@@ -248,7 +254,7 @@ async function acquireWithShortWait(): Promise<{ acquired: boolean; token?: stri
   return result;
 }
 
-async function runUpstream<T>(work: () => Promise<T>): Promise<T> {
+async function runUpstream<T>(work: () => Promise<T>, minIntervalMs: number): Promise<T> {
   const slot = await acquireWithShortWait();
   if (!slot.acquired || !slot.token) {
     throw makeUpstreamError(
@@ -270,7 +276,7 @@ async function runUpstream<T>(work: () => Promise<T>): Promise<T> {
     throw error;
   } finally {
     try {
-      await releaseSlot(slot.token, status, retryAfterMs);
+      await releaseSlot(slot.token, status, retryAfterMs, minIntervalMs);
     } catch (error) {
       console.error("market-data could not release its upstream lease", error);
     }
@@ -302,7 +308,7 @@ async function getTickers(force: boolean): Promise<Response> {
     }, 200, new Headers());
   }
   try {
-    const items = await runUpstream(fetchTickers);
+    const items = await runUpstream(fetchTickers, 2_000);
     const fetchedAt = new Date().toISOString();
     const datedItems = items.map((item) => ({ ...item, fetchedAt }));
     await writeCache(key, datedItems, 60, 600);
@@ -419,7 +425,7 @@ async function getHistory(
       const startTime = rows.length > 0 && !needsBackfill
         ? Math.max(requestedStart, rows[rows.length - 1][0] + 1)
         : requestedStart;
-      const fresh = await runUpstream(() => fetchHistory(symbol, startTime));
+      const fresh = await runUpstream(() => fetchHistory(symbol, startTime), 500);
       const byTime = new Map(rows.map((row) => [row[0], row]));
       fresh.forEach((row) => byTime.set(row[0], row));
       rows = [...byTime.values()]
