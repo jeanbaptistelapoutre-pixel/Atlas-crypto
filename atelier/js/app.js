@@ -178,7 +178,7 @@
     document.querySelectorAll('[data-allocation-symbol]').forEach(node=>{
       const active=node.dataset.allocationSymbol===symbol;
       node.classList.toggle('is-highlighted',active);
-      if(node.matches('button'))node.setAttribute('aria-pressed',String(node.dataset.allocationSymbol===allocationPinnedSymbol));
+      node.setAttribute('aria-pressed',String(node.dataset.allocationSymbol===allocationPinnedSymbol));
     });
     const centerShare=$('#allocation-donut-share');
     const centerCaption=$('#allocation-donut-caption');
@@ -262,6 +262,7 @@
       const left=BigInt(a.valueMicro),right=BigInt(b.valueMicro);
       return left===right?0:left>right?-1:1;
     });
+    allocationHoveredSymbol=null;
     allocationItems=items.map(item=>{
       const holding=portfolio.assets[item.symbol];
       const quantityText=item.symbol==='USDC'
