@@ -21,7 +21,8 @@ function loadMarketData(fetchImpl,clock={value:1000},storage={}) {
 }
 function validTickers() {
   const prices={BTCUSDC:'60000',ETHUSDC:'3000',SOLUSDC:'150',XRPUSDC:'0.6',BNBUSDC:'600',DOGEUSDC:'0.2',ADAUSDC:'0.5',LINKUSDC:'15'};
-  return Object.entries(prices).map(([symbol,lastPrice])=>({symbol,lastPrice,priceChangePercent:'1.25'}));
+  const items=Object.entries(prices).map(([symbol,lastPrice])=>({symbol,lastPrice,priceChangePercent:'1.25'}));
+  return {items,updatedAt:'2026-11-30T17:00:00.000Z',source:'Binance Spot'};
 }
 
 test('loads ticker data through the same-origin market gateway and caches it in memory',async()=>{
@@ -39,6 +40,8 @@ test('loads ticker data through the same-origin market gateway and caches it in 
   assert.deepEqual(Object.keys(second).sort(),['items','source','updatedAt']);
   assert.equal(second.items.length,8);
   assert.equal(second.source,'Binance Spot');
+  assert.equal(second.updatedAt,'2026-11-30T17:00:00.000Z');
+  assert.equal(second.items[0].fetchedAt,'2026-11-30T17:00:00.000Z');
 });
 
 test('refreshes after sixty monotonic seconds even if wall-clock time changes',async()=>{
@@ -66,7 +69,7 @@ test('ignores unsupported price precision and does not invent a zero daily chang
   ];
   const loaded=loadMarketData(async url=>{
     assert.equal(String(url),'/api/market/ticker');
-    return response(payload);
+    return response({items:payload,updatedAt:'2026-11-30T17:00:00.000Z',source:'Binance Spot'});
   });
   const result=await loaded.api.getMarkets();
   assert.equal(result.items.length,2);
@@ -149,11 +152,11 @@ test('does not retry a failed market gateway response',async()=>{
 test('keeps a missing or null daily percentage change as unavailable, not zero',async()=>{
   const loaded=loadMarketData(async url=>{
     assert.equal(String(url),'/api/market/ticker');
-    return response([
+    return response({items:[
       {symbol:'BTCUSDC',lastPrice:'1',priceChangePercent:null},
       {symbol:'ETHUSDC',lastPrice:'1',priceChangePercent:''},
       {symbol:'SOLUSDC',lastPrice:'1',priceChangePercent:'0'}
-    ]);
+    ],updatedAt:'2026-11-30T17:00:00.000Z',source:'Binance Spot'});
   });
   const result=await loaded.api.getMarkets();
   assert.equal(result.items.find(item=>item.symbol==='BTC').change24h,null);
