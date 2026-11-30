@@ -532,6 +532,35 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
   }
 });
 
+
+Deno.test("upstream timeout remains active until the response body is fully consumed", async () => {
+  const { fetchWithTimeout } = await import("./index.ts");
+  const originalFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const signal = init?.signal;
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          signal?.addEventListener("abort", () => {
+            controller.error(new DOMException("The operation was aborted.", "AbortError"));
+          }, { once: true });
+        },
+      }), { status: 200 });
+    }) as typeof fetch;
+
+    let error: unknown = null;
+    try {
+      await fetchWithTimeout("https://upstream-timeout.test/data", {}, 20);
+    } catch (caught) {
+      error = caught;
+    }
+    assertEquals(error instanceof Error, true, "stalled response body is rejected");
+    assertEquals((error as Error).message, "La source de marché a dépassé le délai autorisé.", "body timeout message");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 Deno.test("history batch freshness uses the oldest verified source timestamp", async () => {
   const { oldestVerifiedTimestamp } = await import("./index.ts");
   const newer = "2026-11-30T21:00:00.000Z";
