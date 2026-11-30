@@ -86,6 +86,7 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       { symbol: "ETH", price: "0", change24h: 2, fetchedAt },
       { symbol: "FAKE", price: "100", change24h: 0, fetchedAt },
       { symbol: "SOL", price: "not-a-price", change24h: null, fetchedAt },
+      { symbol: "LINK", price: "9".repeat(400), change24h: 0, fetchedAt },
     ], fetchedAt);
     assertEquals(valid?.length, 1, "number of valid cached tickers");
     assertEquals(valid?.[0].symbol, "BTC", "valid cached ticker symbol");
@@ -97,6 +98,7 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
         [Date.now() - 1_000, "1.25"],
         [Date.now(), "0"],
         [Date.now(), "bad"],
+        [Date.now() - 2_000, "9".repeat(400)],
         ["not-a-timestamp", "10"],
       ],
       fetchedAt,
@@ -113,6 +115,11 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       validateCachedHistoryRows([[0, "1"]]),
       false,
       "invalid history cache timestamp",
+    );
+    assertEquals(
+      validateCachedHistoryRows([[Date.now() - 1_000, "9".repeat(400)]]),
+      false,
+      "non-finite history cache price",
     );
     assertEquals(
       validateCachedHistoryRows([[Date.now() - 1_000, "1.25"], [Date.now() - 1_000, "1.3"]]),
