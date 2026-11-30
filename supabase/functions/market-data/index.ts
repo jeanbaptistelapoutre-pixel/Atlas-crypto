@@ -190,15 +190,17 @@ async function readCache(cacheKey: string): Promise<CacheEntry | null> {
     typeof result.expiresAt !== "string" || !Number.isFinite(Date.parse(result.expiresAt)) ||
     typeof result.staleUntil !== "string" || !Number.isFinite(Date.parse(result.staleUntil)) ||
     Date.parse(result.expiresAt) > Date.parse(result.staleUntil)) {
-    console.error("market-data cache RPC returned a malformed cache record", cacheKey);
-    throw new MarketDataServiceError();
+    console.error("market-data discarded malformed cache metadata", cacheKey);
+    // A corrupt cache entry is a miss, not a database outage. The next
+    // successful refresh will overwrite this key and restore a valid record.
+    return null;
   }
   const payloadValid = cacheKey === "ticker:all"
     ? validateCachedTickers(result.payload, result.fetchedAt) !== null
     : validateCachedHistoryRows(result.payload);
   if (!payloadValid) {
-    console.error("market-data cache RPC returned a malformed payload", cacheKey);
-    throw new MarketDataServiceError();
+    console.error("market-data discarded malformed cache payload", cacheKey);
+    return null;
   }
   return result;
 }
