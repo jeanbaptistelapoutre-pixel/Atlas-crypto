@@ -418,10 +418,25 @@
       items:weighted.map(({symbol,valueMicro,shareBps})=>({symbol,valueMicro,shareBps:Number(shareBps)}))
     };
   }
+  function buildCurrentPortfolioPoint(valuation, timestamp, {stale=false}={}) {
+    const time=typeof timestamp==='string'?Date.parse(timestamp):Number(timestamp);
+    if(!valuation||valuation.complete!==true||valuation.totalValueMicro===null||valuation.totalValueMicro===undefined)return null;
+    const value=String(valuation.totalValueMicro);
+    if(!/^\\d+$/.test(value)||BigInt(value)<=0n)return null;
+    if(!Number.isSafeInteger(time)||time<=0)return null;
+    return {
+      timestamp:time,
+      valueMicro:value,
+      kind:'spot-current',
+      stale:Boolean(stale),
+      source:'Binance Spot'
+    };
+  }
+
   function setFeeBps(portfolio, value) {
     const percent=parseUnits(value,2,{allowZero:true});
     if(percent>200n)throw new Error('La commission doit être comprise entre 0 et 2 %.');
     return {...portfolio,feeBps:Number(percent)};
   }
-  window.AtlasPortfolioEngine={MONEY_SCALE,ASSET_SCALE,PRICE_SCALE,parseUnits,unitsToString,notionalMicro,quantityUnits,feeMicro,createPortfolio,previewBuy,previewBuyByQuantity,previewSell,previewSellByGross,applyTrade,valuePortfolio,buildDailyPerformance,summarizeDailyPerformance,buildBenchmarkPerformance,buildPortfolioAllocation,setFeeBps,safePortfolio};
+  window.AtlasPortfolioEngine={MONEY_SCALE,ASSET_SCALE,PRICE_SCALE,parseUnits,unitsToString,notionalMicro,quantityUnits,feeMicro,createPortfolio,previewBuy,previewBuyByQuantity,previewSell,previewSellByGross,applyTrade,valuePortfolio,buildDailyPerformance,summarizeDailyPerformance,buildBenchmarkPerformance,buildPortfolioAllocation,buildCurrentPortfolioPoint,setFeeBps,safePortfolio};
 })();
