@@ -7,7 +7,7 @@ function validEnv(overrides={}) {
   return {
     VERCEL_ENV:'preview',
     ATLAS_SUPABASE_ENV:'development',
-    ATLAS_SUPABASE_URL:'https://atelier-atlas-dev.supabase.co',
+    ATLAS_SUPABASE_URL:'https://clddyqyewsimspmizlnc.supabase.co',
     ATLAS_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_public_test_key_123',
     SUPABASE_SERVICE_ROLE_KEY:'server_secret_must_never_be_returned',
     SUPABASE_SECRET_KEYS:'{"default":"sb_secret_must_never_be_returned"}',
@@ -29,7 +29,7 @@ function mockResponse() {
 test('public Supabase config returns only the URL and publishable key for Preview DEV',()=>{
   const config=route.getPublicSupabaseConfig(validEnv());
   assert.deepEqual(Object.keys(config).sort(),['publishableKey','url']);
-  assert.equal(config.url,'https://atelier-atlas-dev.supabase.co');
+  assert.equal(config.url,'https://clddyqyewsimspmizlnc.supabase.co');
   assert.equal(config.publishableKey,'sb_publishable_public_test_key_123');
   assert.equal(JSON.stringify(config).includes('server_secret'),false);
   assert.equal(JSON.stringify(config).includes('sb_secret_'),false);
@@ -39,9 +39,9 @@ test('public Supabase config accepts Production only with Production environment
   const config=route.getPublicSupabaseConfig(validEnv({
     VERCEL_ENV:'production',
     ATLAS_SUPABASE_ENV:'production',
-    ATLAS_SUPABASE_URL:'https://atelier-atlas-prod.supabase.co'
+    ATLAS_SUPABASE_URL:'https://ymouldtdcifoojhgjcox.supabase.co'
   }));
-  assert.equal(config.url,'https://atelier-atlas-prod.supabase.co');
+  assert.equal(config.url,'https://ymouldtdcifoojhgjcox.supabase.co');
 });
 
 test('refuses any mismatch between deployment environment and configured Supabase environment',()=>{
@@ -53,6 +53,17 @@ test('refuses any mismatch between deployment environment and configured Supabas
     VERCEL_ENV:'preview',
     ATLAS_SUPABASE_ENV:'production'
   })),/does not match/);
+});
+
+test('refuses Preview pointing to Atlas Production or Production pointing to Atlas DEV',()=>{
+  assert.throws(()=>route.getPublicSupabaseConfig(validEnv({
+    ATLAS_SUPABASE_URL:'https://ymouldtdcifoojhgjcox.supabase.co'
+  })),/does not match the deployment environment/);
+  assert.throws(()=>route.getPublicSupabaseConfig(validEnv({
+    VERCEL_ENV:'production',
+    ATLAS_SUPABASE_ENV:'production',
+    ATLAS_SUPABASE_URL:'https://clddyqyewsimspmizlnc.supabase.co'
+  })),/does not match the deployment environment/);
 });
 
 test('rejects non-project URLs, credentials, paths, query strings and non-HTTPS endpoints',()=>{
