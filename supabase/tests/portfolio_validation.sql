@@ -235,6 +235,27 @@ begin
 
   -- A deleted row intentionally keeps a minimal tombstone payload that is
   -- not an active portfolio. Only validate accounting payloads on active rows.
+
+  v_bad := pg_catalog.jsonb_set(
+    v_empty,
+    '{createdAt}',
+    pg_catalog.to_jsonb('2099-12-31T23:59:59.999Z'::text),
+    false
+  );
+  if private.validate_portfolio_payload(v_bad) then
+    raise exception 'portfolio validation test failed: a materially future-dated portfolio creation time was accepted';
+  end if;
+
+  v_bad := pg_catalog.jsonb_set(
+    v_bought,
+    '{transactions,0,timestamp}',
+    pg_catalog.to_jsonb('2099-12-31T23:59:59.999Z'::text),
+    false
+  );
+  if private.validate_portfolio_payload(v_bad) then
+    raise exception 'portfolio validation test failed: a materially future-dated transaction was accepted';
+  end if;
+
   select pg_catalog.count(*) into v_invalid_existing
   from public.user_portfolios p
   where p.deleted_at is null
