@@ -4,7 +4,7 @@ Dernière mise à jour : 30 novembre 2026. Les contrôles Supabase en lecture se
 
 ## État confirmé
 
-La PR #12 a été fusionnée en squash le 30 novembre 2026. Le HEAD actuel de `main` est `51307d0d1005e5fb7bfe2d25949d06bb1140268c`, avec le déploiement Vercel Production `dpl_CfsB6ggTR27Y2xAZ9qQuxxPDQm6Q` en état `READY`. Les livraisons précédentes #7, #8, #9, #10, #13 et #14 sont également fusionnées.
+La PR #15 de synchronisation documentaire a été fusionnée le 30 novembre 2026. Le HEAD actuel de `main` est `ca7b49b46ad2099e833e9fe7165329e322c9efdc`, avec le déploiement Vercel Production `dpl_9EZzwkCujAiajfTewDNjpHPsRKmB` en état `READY`. Les livraisons applicatives #7, #9, #10, #12 et #14, ainsi que les PR documentaires #8 et #13, sont fusionnées.
 
 Dernier contrôle de santé Supabase documenté le 29 novembre 2026 : les projets atelier-atlas-dev (clddyqyewsimspmizlnc) et atelier-atlas-prod (ymouldtdcifoojhgjcox) étaient tous deux ACTIVE_HEALTHY, en région Paris (eu-west-3), sous PostgreSQL 17.12.
 
@@ -91,24 +91,34 @@ Ne jamais commiter `.env.local`. Ne pas utiliser de clé secrète.
 
 ## 4. Migrations, schéma et historique
 
-Les trois fichiers de migration versionnés dans GitHub sont :
+Quatre migrations sont désormais versionnées dans la branche de validation ; la quatrième a été appliquée uniquement sur DEV :
 
-1. supabase/migrations/20261128230000_profiles.sql
-   - crée public.profiles ;
+1. `supabase/migrations/20261128230000_profiles.sql`
+   - crée `public.profiles` ;
    - active RLS et limite la lecture/modification au profil de l'utilisateur connecté ;
    - crée automatiquement un profil à l'inscription.
 
-2. supabase/migrations/20261128232000_portfolio_cloud.sql
-   - crée public.user_portfolios ;
+2. `supabase/migrations/20261128232000_portfolio_cloud.sql`
+   - crée `public.user_portfolios` ;
    - active RLS et révoque les privilèges SQL directs des rôles navigateur ;
-   - crée les RPC get_my_portfolio, save_my_portfolio et delete_my_portfolio ;
-   - utilise auth.uid() pour identifier le propriétaire ;
+   - crée les RPC `get_my_portfolio`, `save_my_portfolio` et `delete_my_portfolio` ;
+   - utilise `auth.uid()` pour identifier le propriétaire ;
    - impose un contrôle de version optimiste et des limites de taille/structure.
 
-3. supabase/migrations/20261129001000_harden_rls_event_trigger_acl.sql
-   - retire les droits EXECUTE navigateur sur public.rls_auto_enable() lorsqu'elle existe ;
+3. `supabase/migrations/20261129001000_harden_rls_event_trigger_acl.sql`
+   - retire les droits EXECUTE navigateur sur `public.rls_auto_enable()` lorsqu'elle existe ;
    - conserve le déclencheur DDL ;
    - reste sans effet sur un environnement où cette fonction optionnelle est absente.
+
+4. `supabase/migrations/20261130163811_harden_portfolio_accounting_validation.sql` — nouvelle migration DEV uniquement
+   - crée le validateur interne `private.validate_portfolio_payload(jsonb)` ;
+   - reconstruit le journal de transactions dans l'ordre chronologique et recalcule cash, frais, quantités détenues, coût restant et P&L réalisé ;
+   - contrôle les identifiants, actifs autorisés, dates, prix, quantités, notionnels, frais et montants nets ;
+   - remplace `public.save_my_portfolio` pour appeler ce validateur avant toute insertion ou mise à jour ;
+   - conserve l'API RPC, la propriété via `auth.uid()`, le contrôle de version et le modèle RPC-only ;
+   - ne modifie ni les données existantes, ni les politiques RLS, ni les privilèges SQL directs sur `public.user_portfolios`.
+
+Le script de tests SQL associé est `supabase/tests/portfolio_validation.sql`. Il vérifie des portefeuilles valides et des altérations comptables, puis contrôle que les portefeuilles DEV déjà présents passent le nouveau validateur.
 
 ### État du schéma observé le 29 novembre
 
@@ -116,26 +126,40 @@ Les contrôles SQL en lecture seule confirment que DEV et PROD possèdent les ta
 
 profiles dispose des politiques SELECT/UPDATE basées sur auth.uid(). user_portfolios ne possède volontairement aucune politique de table : les privilèges directs des rôles navigateur sont révoqués et les opérations passent uniquement par les fonctions RPC.
 
-Les trois fonctions RPC sont SECURITY DEFINER de façon intentionnelle. Le code actuellement présent dans les deux bases :
-- refuse un appel sans utilisateur authentifié ;
-- détermine le propriétaire avec auth.uid() et non avec un identifiant fourni par le navigateur ;
-- filtre les opérations sur ce propriétaire ;
-- fixe search_path à vide ;
-- applique le contrôle de version et les validations de structure.
+Les trois RPC publiques restent SECURITY DEFINER de façon intentionnelle. Elles :
+- refusent un appel sans utilisateur authentifié ;
+- déterminent le propriétaire avec `auth.uid()` et non avec un identifiant fourni par le navigateur ;
+- filtrent les opérations sur ce propriétaire ;
+- fixent `search_path` à vide ;
+- appliquent le contrôle de version.
+
+Sur DEV, la quatrième migration ajoute `private.validate_portfolio_payload(jsonb)`, une fonction interne SECURITY INVOKER, également avec `search_path` vide. Le schéma `private` n'accorde pas USAGE à `anon` ou `authenticated`, et la fonction n'accorde EXECUTE qu'à son propriétaire PostgreSQL. La RPC `save_my_portfolio`, exécutée dans son contexte SECURITY DEFINER existant, appelle ce validateur. L'interface Data API publique ne reçoit donc pas un nouvel endpoint d'écriture ou de lecture direct.
+
+La nouvelle migration n'est pas encore appliquée en Production. La fonction `save_my_portfolio` de Production conserve donc sa version précédente jusqu'à une livraison SQL Production distincte et validée.
 
 Les vérifications de privilèges confirment que anon ne peut pas exécuter ces RPC et que les rôles navigateur n'ont pas de droit SQL SELECT direct sur user_portfolios. Le rôle authenticated peut appeler les RPC, ce qui explique l'avertissement Security Advisor associé aux fonctions SECURITY DEFINER.
 
-### Historique de migrations — synchronisé et revérifié le 29 novembre
+### Historique des migrations — séparation DEV / Production
 
-Les projets DEV (atelier-atlas-dev) et PROD (atelier-atlas-prod) présentent désormais exactement les mêmes trois versions dans leur historique Supabase :
+Les trois premières migrations restent communes aux deux projets. La quatrième est volontairement appliquée uniquement sur DEV à ce stade :
 
-1. 20261128230000 — profiles
-2. 20261128232000 — portfolio_cloud
-3. 20261129001000 — harden_rls_event_trigger_acl
+| Version | Nom | atelier-atlas-dev | atelier-atlas-prod |
+|---|---|---|---|
+| 20261128230000 | profiles | appliquée | appliquée |
+| 20261128232000 | portfolio_cloud | appliquée | appliquée |
+| 20261129001000 | harden_rls_event_trigger_acl | appliquée | appliquée |
+| 20261130163811 | harden_portfolio_accounting_validation | **appliquée et testée** | **non appliquée** |
 
-La réconciliation a été effectuée avec `supabase migration repair` pour corriger les entrées de suivi, sans rejouer le SQL des migrations. Le contrôle après réparation via Supabase `list_migrations` a confirmé la même liste dans les deux environnements.
+Le contrôle Supabase `list_migrations` effectué le 30 novembre confirme quatre versions dans DEV et trois dans Production. Cet écart est intentionnel : il permet de valider la nouvelle intégrité comptable sans modifier la base Production.
 
-**Cette opération est terminée.** Ne pas relancer `migration repair`, `db push` ou une migration déjà appliquée sur ces versions. Pour une évolution future, créer une nouvelle migration versionnée, la revoir et la valider d'abord sur DEV avant toute décision concernant PROD.
+La migration `20261130163811` a été exécutée sur DEV via l'outil de migration Supabase. Son script SQL de tests `supabase/tests/portfolio_validation.sql` a ensuite été exécuté sans erreur :
+- cas valides : portefeuille vide, achat, portefeuille historique sans `feeBps` sur les transactions et vente partielle ;
+- cas invalides rejetés : cash, notionnel, frais, taux de frais, identifiants dupliqués, ordre ou dates incohérents, actif non autorisé, vente excessive, quantité et coût de position incohérents, actif supplémentaire, P&L, frais cumulés et version de schéma inconnue ;
+- vérification des données existantes DEV : 2 portefeuilles valides sur 2, 0 invalide, 9 transactions au total.
+
+Aucune ligne de portefeuille existante n'a été modifiée par les tests. Les droits RPC et les droits RLS/directs ont été contrôlés après migration. Le validateur interne est inaccessible aux rôles `anon` et `authenticated`.
+
+Ne pas rejouer les trois anciennes migrations ni lancer `migration repair` pour aligner artificiellement les historiques. Ne pas appliquer la quatrième migration en Production dans le cadre de cette PR. Toute livraison Production fera l'objet d'une décision distincte, après revue du diff, validation fonctionnelle sur Preview DEV et contrôle des prérequis.
 
 ### Déclencheur technique RLS
 
@@ -184,7 +208,7 @@ Les PR #7, #8, #9, #10, #13, #14 et #12 sont fusionnées. Les priorités restant
 
 Priorités de consolidation :
 
-1. **Renforcer la validation comptable côté serveur des RPC du portefeuille** : créer une nouvelle migration versionnée sur DEV, valider chronologie, identifiants, montants, quantités, frais et soldes reconstruits, puis tester des portefeuilles valides et invalides. Conserver le modèle RPC-only et les règles RLS. Toute livraison Production fera l'objet d'une décision séparée.
+1. **Finaliser la validation comptable côté serveur sur DEV** : la migration `20261130163811` est appliquée et les tests SQL ont réussi sur les deux portefeuilles DEV existants et sur les cas valides/invalides. Il reste à faire la revue finale du diff et la validation fonctionnelle de sauvegarde sur la Preview. La livraison SQL Production demeure une décision et une opération distinctes.
 2. **Effectuer le contrôle final de lecture du portefeuille Production après la livraison du 30 novembre** : connexion au compte existant, chargement des positions et de l'historique, sans achat, vente, suppression ni import destructif.
 3. **Poursuivre l'audit ciblé du portefeuille Spot** : données absentes ou périmées, cas limites de frais et quantités, expiration de session, erreurs réseau/Supabase, accessibilité clavier, responsive et messages d'erreur. Ne pas répéter les recettes déjà documentées sans motif technique.
 4. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les cours et l'historique Binance sont encore demandés depuis le navigateur et le verrou local ne coordonne pas les appareils partageant une IP.
@@ -208,12 +232,14 @@ Après consolidation du portefeuille, la feuille de route produit reste : Journa
 
 ### Security Advisors — état du 29 novembre
 
-Les deux projets signalent :
-- un avertissement sur l'exécution des trois RPC SECURITY DEFINER par authenticated : attendu avec le modèle actuel, à conserver sous revue du code ;
-- la protection contre les mots de passe compromis désactivée : amélioration à étudier ;
-- un signal informatif « RLS activé sans politique » sur user_portfolios : attendu puisque les accès directs sont révoqués.
+Les contrôles Supabase DEV du 30 novembre retrouvent les avertissements connus :
+- exécution des trois RPC publiques SECURITY DEFINER par `authenticated` : attendue avec le modèle RPC actuel, à conserver sous revue du code ;
+- protection contre les mots de passe compromis désactivée : amélioration à étudier selon les possibilités du plan ;
+- signal informatif « RLS activé sans politique » sur `user_portfolios` : attendu puisque les accès directs sont révoqués.
 
-Le contrôle performance ne remonte aucune alerte sur DEV. Sur PROD, un index user_portfolios_user_updated_idx est signalé comme inutilisé ; le volume actuel est faible, donc ne pas le supprimer sans mesurer les usages futurs. Les contrôles de santé ne remontent aucune alerte sur les deux projets.
+La nouvelle fonction `private.validate_portfolio_payload(jsonb)` ne génère pas d'avertissement Advisor : elle n'est pas SECURITY DEFINER, les rôles navigateur n'ont pas USAGE sur son schéma et ne peuvent pas l'exécuter. Les contrôles DEV security, performance et health sont signalés complets. Les avertissements connus ne justifient pas d'assouplir les droits RLS ou RPC.
+
+Le contrôle Production de l'index `user_portfolios_user_updated_idx` comme inutilisé reste une observation du 29 novembre ; ne pas le supprimer sans mesurer les usages futurs.
 
 Ces alertes ne constituent pas une autorisation à assouplir RLS ou les privilèges SQL. Toute modification de sécurité doit être accompagnée d'une revue SQL et de tests d'accès multi-comptes.
 
@@ -225,6 +251,8 @@ Ces alertes ne constituent pas une autorisation à assouplir RLS ou les privilè
 - `supabase/migrations/20261128230000_profiles.sql`
 - `supabase/migrations/20261128232000_portfolio_cloud.sql`
 - `supabase/migrations/20261129001000_harden_rls_event_trigger_acl.sql`
+- `supabase/migrations/20261130163811_harden_portfolio_accounting_validation.sql` (DEV uniquement à ce stade)
+- `supabase/tests/portfolio_validation.sql`
 - `atelier/CLOUD-PORTFOLIO-MIGRATION.md`
 - [Supabase — Event Triggers](https://supabase.com/docs/guides/database/postgres/event-triggers)
 - [Supabase — Password security](https://supabase.com/docs/guides/auth/password-security)
