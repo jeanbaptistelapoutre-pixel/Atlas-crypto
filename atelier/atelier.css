@@ -276,7 +276,7 @@ tbody tr:last-child td{border-bottom:0}
 .history-range-buttons button:hover{color:#eaecef;background:#202a3b}
 .history-range-buttons button.active{border-color:#35528f;background:#18243a;color:#a9c1ff}
 .performance-toolbar>span{color:#8995a6;font-size:8px;text-align:right}
-.performance-chart-wrap{width:100%;overflow:hidden;border:1px solid #252d3a;background:#0d121a}
+.performance-chart-wrap{position:relative;width:100%;overflow:hidden;border:1px solid #252d3a;background:#0d121a}
 .performance-chart-wrap[hidden],.performance-chart-state[hidden]{display:none!important}
 #performance-chart{display:block;width:100%;height:auto;min-height:180px}
 .chart-grid{stroke:#252d3a;stroke-width:1;stroke-dasharray:3 5}
