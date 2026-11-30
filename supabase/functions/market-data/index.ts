@@ -172,7 +172,7 @@ function validateCachedHistoryRows(payload: unknown): boolean {
     if (!Array.isArray(row) || row.length !== 2 ||
       !Number.isSafeInteger(row[0]) || row[0] <= 0 || row[0] > now - 1 ||
       typeof row[1] !== "string" ||
-      !/^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) || Number(row[1]) <= 0 ||
+      !/^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) || !Number.isFinite(Number(row[1])) || Number(row[1]) <= 0 ||
       seen.has(row[0])) return false;
     seen.add(row[0]);
   }
@@ -257,7 +257,7 @@ function cachePayloadRows(entry: CacheEntry | null): Array<[number, string]> {
   return entry.payload.filter((row): row is [number, string] =>
     Array.isArray(row) && row.length === 2 &&
     Number.isSafeInteger(row[0]) && row[0] > 0 && typeof row[1] === "string" &&
-    /^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) && Number(row[1]) > 0
+    /^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) && Number.isFinite(Number(row[1])) && Number(row[1]) > 0
   ).sort((a, b) => a[0] - b[0]);
 }
 
@@ -269,7 +269,7 @@ function normaliseTickers(payload: unknown): Array<Record<string, unknown>> {
   const items = ASSETS.flatMap((asset) => {
     const ticker = byPair.get(asset.pair) as Record<string, unknown> | undefined;
     const price = String(ticker?.lastPrice ?? "");
-    if (!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price) || Number(price) <= 0) return [];
+    if (!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price) || !Number.isFinite(Number(price)) || Number(price) <= 0) return [];
     const rawChange = ticker?.priceChangePercent;
     const changeText = typeof rawChange === "string" ? rawChange.trim() :
       typeof rawChange === "number" && Number.isFinite(rawChange) ? String(rawChange) : "";
@@ -381,7 +381,7 @@ function validateCachedTickers(payload: unknown, fetchedAt: string): Array<Recor
     if (typeof item.symbol !== "string") continue;
     const asset = ASSET_BY_SYMBOL.get(item.symbol as never);
     const price = typeof item.price === "string" ? item.price : "";
-    if (!asset || !/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price) || Number(price) <= 0) continue;
+    if (!asset || !/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price) || !Number.isFinite(Number(price)) || Number(price) <= 0) continue;
     const rawFetchedAt = typeof item.fetchedAt === "string" && Number.isFinite(Date.parse(item.fetchedAt))
       ? new Date(item.fetchedAt).toISOString()
       : fetchedAt;
@@ -547,7 +547,7 @@ async function fetchHistory(symbol: string, startTime: number): Promise<Array<[n
     .map((row) => [Number(row[6]), String(row[4])] as [number, string])
     .filter((row) => Number.isSafeInteger(row[0]) && row[0] > 0 &&
       row[0] <= currentTime - 1 &&
-      /^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) && Number(row[1]) > 0);
+      /^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) && Number.isFinite(Number(row[1])) && Number(row[1]) > 0);
 }
 
 async function getHistory(
