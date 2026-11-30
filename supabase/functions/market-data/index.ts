@@ -237,7 +237,7 @@ async function runUpstream<T>(work: () => Promise<T>): Promise<T> {
   if (!slot.acquired || !slot.token) {
     throw makeUpstreamError(
       "Une autre actualisation de marché est déjà en cours. Les données en cache sont privilégiées.",
-      429,
+      503,
       slot.retryAfterMs,
     );
   }
@@ -299,7 +299,8 @@ async function getTickers(force: boolean): Promise<Response> {
     }, 200, new Headers());
   } catch (error) {
     if (cacheStaleUsable(entry)) return staleTicker(entry!, error);
-    const status = (error as UpstreamError).status === 429 ? 503 : 502;
+    const upstreamStatus = (error as UpstreamError).status;
+    const status = upstreamStatus === 429 || upstreamStatus === 503 ? 503 : 502;
     const retryAfterMs = (error as UpstreamError).retryAfterMs;
     return jsonResponse({
       error: "market_data_unavailable",
