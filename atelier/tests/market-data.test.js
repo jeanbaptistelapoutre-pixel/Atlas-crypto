@@ -141,3 +141,12 @@ test('deduplicates concurrent calls to the shared Edge Function',async()=>{
   assert.equal(a.updatedAt,b.updatedAt);
   assert.equal(a.items.length,8);
 });
+
+test('refuses market data without a verifiable server timestamp instead of stamping it locally',async()=>{
+  const items=validItems().map(item=>{const copy={...item};delete copy.fetchedAt;return copy;});
+  const loaded=loadMarketData(async()=>({
+    data:payload(items,{updatedAt:null}),
+    error:null
+  }));
+  await assert.rejects(loaded.api.getMarkets(),/aucun horodatage vérifiable/);
+});
