@@ -15,7 +15,10 @@ begin
     or has_function_privilege('anon','public.market_data_cache_write(text,jsonb,integer,integer)','EXECUTE')
     or has_function_privilege('authenticated','public.market_data_cache_write(text,jsonb,integer,integer)','EXECUTE')
     or not has_function_privilege('service_role','public.market_data_cache_read(text)','EXECUTE')
-    or not has_function_privilege('service_role','public.market_data_cache_write(text,jsonb,integer,integer)','EXECUTE') then
+    or not has_function_privilege('service_role','public.market_data_cache_write(text,jsonb,integer,integer)','EXECUTE')
+    or has_function_privilege('anon','public.market_data_release_upstream_slot(uuid,integer,integer,integer)','EXECUTE')
+    or has_function_privilege('authenticated','public.market_data_release_upstream_slot(uuid,integer,integer,integer)','EXECUTE')
+    or not has_function_privilege('service_role','public.market_data_release_upstream_slot(uuid,integer,integer,integer)','EXECUTE') then
     raise exception 'market cache test failed: RPC permissions are incorrect';
   end if;
 
@@ -35,9 +38,16 @@ begin
   end if;
   v_token := (v_lock->>'token')::uuid;
 
-  v_released := public.market_data_release_upstream_slot(v_token, 200, null);
+  v_released := public.market_data_release_upstream_slot(v_token, 200, null, 250);
   if v_released is not true then
     raise exception 'market cache test failed: shared upstream lock could not be released';
+  end if;
+
+  if not exists (
+    select 1 from private.market_data_request_state s
+    where s.id = 1 and s.next_allowed_at > pg_catalog.clock_timestamp()
+  ) then
+    raise exception 'market cache test failed: minimum upstream spacing was not stored';
   end if;
 
   raise notice 'Market-data cache read/write, service-role ACL and upstream lease lifecycle tests passed.';
