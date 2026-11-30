@@ -327,7 +327,11 @@ async function acquireWithShortWait(): Promise<UpstreamSlot> {
   return result;
 }
 
-async function runUpstream<T>(work: () => Promise<T>, minIntervalMs: number): Promise<T> {
+async function runUpstream<T>(
+  work: () => Promise<T>,
+  minIntervalMs: number,
+  readFreshCache?: () => Promise<T | null>,
+): Promise<{ value: T; cacheHit: boolean }> {
   const slot = await acquireWithShortWait();
   if (!slot.acquired || !slot.token) {
     throw makeUpstreamError(
@@ -338,10 +342,18 @@ async function runUpstream<T>(work: () => Promise<T>, minIntervalMs: number): Pr
   }
   let status: number | null = null;
   let retryAfterMs: number | null = null;
+  let cacheHit = false;
   try {
+    // Double-check after acquiring the global lease. A concurrent caller may
+    // have refreshed this exact cache key while this request was waiting.
+    const cached = readFreshCache ? await readFreshCache() : null;
+    if (cached !== null) {
+      cacheHit = true;
+      return { value: cached, cacheHit: true };
+    }
     const result = await work();
     status = 200;
-    return result;
+    return { value: result, cacheHit: false };
   } catch (error) {
     const upstreamError = error as UpstreamError;
     status = Number.isInteger(upstreamError.status) ? upstreamError.status! : null;
@@ -349,7 +361,9 @@ async function runUpstream<T>(work: () => Promise<T>, minIntervalMs: number): Pr
     throw error;
   } finally {
     try {
-      await releaseSlot(slot.token, status, retryAfterMs, minIntervalMs);
+      // A cache hit consumed a lease but made no upstream request; apply only
+      // the lowest supported spacing instead of the endpoint's full weight.
+      await releaseSlot(slot.token, cacheHit ? null : status, retryAfterMs, cacheHit ? 250 : minIntervalMs);
     } catch (error) {
       console.error("market-data could not release its upstream lease", error);
     }
@@ -430,16 +444,26 @@ async function getTickers(force: boolean): Promise<Response> {
     }, 200, new Headers());
   }
   try {
-    const items = await runUpstream(fetchTickers, 2_000);
-    const fetchedAt = new Date().toISOString();
-    const datedItems = items.map((item) => ({ ...item, fetchedAt }));
-    await writeCache(key, datedItems, 60, 600);
+    const result = await runUpstream(async () => {
+      const items = await fetchTickers();
+      const fetchedAt = new Date().toISOString();
+      const datedItems = items.map((item) => ({ ...item, fetchedAt }));
+      await writeCache(key, datedItems, 60, 600);
+      return { items: datedItems, updatedAt: fetchedAt };
+    }, 2_000, async () => {
+      const latest = await readCache(key);
+      if (!cacheFresh(latest)) return null;
+      const latestItems = latest ? validateCachedTickers(latest.payload, latest.fetchedAt) : null;
+      return latest && latestItems
+        ? { items: latestItems, updatedAt: latest.fetchedAt }
+        : null;
+    });
     return jsonResponse({
-      items: datedItems,
-      updatedAt: fetchedAt,
+      items: result.value.items,
+      updatedAt: result.value.updatedAt,
       source: "Binance Spot",
       stale: false,
-      cacheStatus: "refreshed",
+      cacheStatus: result.cacheHit ? "waited-cache-hit" : "refreshed",
     }, 200, new Headers());
   } catch (error) {
     if (cacheStaleUsable(entry)) return staleTicker(entry!, error);
@@ -553,20 +577,37 @@ async function getHistory(
       const startTime = rows.length > 0 && !needsBackfill
         ? Math.max(requestedStart, rows[rows.length - 1][0] + 1)
         : requestedStart;
-      const fresh = await runUpstream(() => fetchHistory(symbol, startTime), 500);
-      const byTime = new Map(rows.map((row) => [row[0], row]));
-      fresh.forEach((row) => byTime.set(row[0], row));
-      rows = [...byTime.values()]
-        .filter((row) => row[0] >= now - MAX_DAYS * DAY_MS && row[0] <= now - 1)
-        .sort((a, b) => a[0] - b[0])
-        .slice(-MAX_DAYS);
-      await writeCache(cacheKey, rows, 21_600, 2_592_000);
-      entry = await readCache(cacheKey);
+      const result = await runUpstream(async () => {
+        const fresh = await fetchHistory(symbol, startTime);
+        const byTime = new Map(rows.map((row) => [row[0], row]));
+        fresh.forEach((row) => byTime.set(row[0], row));
+        const mergedRows = [...byTime.values()]
+          .filter((row) => row[0] >= Date.now() - MAX_DAYS * DAY_MS && row[0] <= Date.now() - 1)
+          .sort((a, b) => a[0] - b[0])
+          .slice(-MAX_DAYS);
+        await writeCache(cacheKey, mergedRows, 21_600, 2_592_000);
+        const refreshedEntry = await readCache(cacheKey);
+        return { rows: mergedRows, fetchedAt: refreshedEntry?.fetchedAt ?? new Date().toISOString() };
+      }, 500, async () => {
+        const latest = await readCache(cacheKey);
+        const latestRows = cachePayloadRows(latest);
+        const latestBackfill = latestRows.length > 0 &&
+          latestRows[0][0] > startDayClose + DAY_MS;
+        const latestEmptyRangeIsRecent = latestRows.length === 0 && Date.now() - requestedStart < DAY_MS;
+        const latestFetchedAt = latest?.fetchedAt ?? "";
+        const originalFetchedAt = entry?.fetchedAt ?? "";
+        const newerThanObserved = !force || !originalFetchedAt || latestFetchedAt !== originalFetchedAt;
+        if (!newerThanObserved || !cacheFresh(latest) || latestBackfill ||
+          (latestRows.length === 0 && !latestEmptyRangeIsRecent)) return null;
+        return { rows: latestRows, fetchedAt: latestFetchedAt };
+      });
+      rows = result.value.rows;
       candlesBySymbol[symbol] = rows.filter((row) => row[0] >= requestedStart);
-      sources[symbol] = "refreshed";
-      const fetchedAt = entry?.fetchedAt ?? new Date().toISOString();
-      newestFetchedAt = !newestFetchedAt || fetchedAt > newestFetchedAt ? fetchedAt : newestFetchedAt;
-      latestCheckAt = new Date().toISOString();
+      sources[symbol] = result.cacheHit ? "waited-cache-hit" : "refreshed";
+      newestFetchedAt = !newestFetchedAt || result.value.fetchedAt > newestFetchedAt
+        ? result.value.fetchedAt
+        : newestFetchedAt;
+      if (!result.cacheHit) latestCheckAt = new Date().toISOString();
     } catch (error) {
       if (error instanceof MarketDataServiceError) throw error;
       const upstreamError = error as UpstreamError;
