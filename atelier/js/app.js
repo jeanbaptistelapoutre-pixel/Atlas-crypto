@@ -11,6 +11,8 @@
   let marketsStale = false;
   let currentSpotSnapshot = null;
   let marketBusy = false;
+  let marketRefreshQueued = false;
+  let marketRefreshQueuedForce = false;
   let tradeSide = 'buy';
   let tradeInputMode = 'quote';
   let currentPreview = null;
@@ -25,6 +27,7 @@
   let historyRange = '30';
   let historyBusy = false;
   let historyRefreshQueued = false;
+  let historyRefreshQueuedForce = false;
   let historyError = null;
   let historyFilterSymbol = 'all';
   let historyFilterSide = 'all';
@@ -770,14 +773,22 @@
 
   async function refreshPerformanceHistory(force=false) {
     if(!portfolio)return;
-    if(historyBusy){historyRefreshQueued=true;return;}
+    if(historyBusy) {
+      historyRefreshQueued=true;
+      historyRefreshQueuedForce=historyRefreshQueuedForce||force;
+      return;
+    }
     historyBusy=true;
     historyError=null;
     const requestedPortfolio=portfolio;
     $('#history-status-label').textContent='CHARGEMENT…';
     try {
       const loadedHistory=await window.AtlasHistoryData.getDailyHistory(requestedPortfolio,{force});
-      if(portfolio!==requestedPortfolio){historyRefreshQueued=true;return;}
+      if(portfolio!==requestedPortfolio) {
+        historyRefreshQueued=true;
+        historyRefreshQueuedForce=historyRefreshQueuedForce||force;
+        return;
+      }
       historyInfo=loadedHistory;
       historyPoints=engine.buildDailyPerformance(requestedPortfolio,historyInfo.candlesBySymbol,historyInfo.rangeStart);
       historyBenchmarks={
@@ -786,7 +797,11 @@
       };
       renderPerformancePanel();
     } catch(error) {
-      if(portfolio!==requestedPortfolio){historyRefreshQueued=true;return;}
+      if(portfolio!==requestedPortfolio) {
+        historyRefreshQueued=true;
+        historyRefreshQueuedForce=historyRefreshQueuedForce||force;
+        return;
+      }
       console.warn('Atelier : historique de valorisation indisponible.',error);
       historyError=error.message;
       historyPoints=[];
@@ -796,8 +811,10 @@
     } finally {
       historyBusy=false;
       if(historyRefreshQueued) {
+        const queuedForce=historyRefreshQueuedForce;
         historyRefreshQueued=false;
-        refreshPerformanceHistory();
+        historyRefreshQueuedForce=false;
+        refreshPerformanceHistory(queuedForce);
       }
     }
   }
@@ -917,7 +934,13 @@
   }
 
   async function refreshMarkets(force=false) {
-    if(marketBusy)return;
+    if(marketBusy) {
+      if(force) {
+        marketRefreshQueued=true;
+        marketRefreshQueuedForce=true;
+      }
+      return;
+    }
     marketBusy=true;
     if(!markets.length)setMarketState('loading','Connexion à la source publique Binance Spot…');
     try {
@@ -941,7 +964,15 @@
       if(!hasOld)renderMarketList();
       if(portfolio)renderDashboard();
       if(tradeDialog.open)renderTradePreview();
-    } finally {marketBusy=false;}
+    } finally {
+      marketBusy=false;
+      if(marketRefreshQueued) {
+        const queuedForce=marketRefreshQueuedForce;
+        marketRefreshQueued=false;
+        marketRefreshQueuedForce=false;
+        refreshMarkets(queuedForce);
+      }
+    }
   }
 
   function exportJson() {
