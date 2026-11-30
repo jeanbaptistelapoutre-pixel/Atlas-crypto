@@ -5,12 +5,13 @@ const fs=require('node:fs');
 const path=require('node:path');
 const vm=require('node:vm');
 
-function loadCloud({localPortfolio=null,remote=null,failSave=null,failDelete=null}={}) {
+function loadCloud({localPortfolio=null,remote=null,failSave=null,failDelete=null,failClear=null}={}) {
   let local=localPortfolio,remoteRecord=remote,version=remote?.version||0;
   const calls=[];
   const store={
     setUser:userId=>{store.userId=userId;},load:()=>local,
-    save:value=>{local=JSON.parse(JSON.stringify(value));},clear:()=>{local=null;},
+    save:value=>{local=JSON.parse(JSON.stringify(value));},
+    clear:()=>{if(failClear)throw failClear;local=null;},
     getLoadIssue:()=>null,
     parseBackup:text=>{const parsed=JSON.parse(text);if(!parsed||parsed.schemaVersion!==1||!Array.isArray(parsed.transactions))throw new Error('invalid backup');return parsed;}
   };
@@ -82,6 +83,24 @@ test('deletes the cloud portfolio and local recovery copy after version validati
   assert.equal(loaded.getLocal(),null);
   assert.equal(loaded.api.getState().version,0);
 });
+test('confirms cloud deletion when local cleanup fails and reports the recoverable-copy warning',async()=>{
+  const remote={payload:sample,version:3,updated_at:'2026-11-28T12:00:00Z'};
+  const loaded=loadCloud({
+    localPortfolio:sample,
+    remote,
+    failClear:new Error('Storage access denied')
+  });
+  await loaded.api.initialize(loaded.client,account);
+  const result=await loaded.api.remove();
+  assert.equal(result.deleted,true);
+  assert.equal(result.localCleared,false);
+  assert.match(result.localWarning,/Storage access denied/);
+  assert.equal(loaded.getRemote(),null);
+  assert.equal(loaded.getLocal().cashMicro,'10000000000');
+  assert.equal(loaded.api.getState().version,0);
+  assert.match(loaded.api.getState().localCopyWarning,/Storage access denied/);
+});
+
 test('preserves the local portfolio when cloud deletion fails or conflicts',async()=>{
   const remote={payload:sample,version:3,updated_at:'2026-11-28T12:00:00Z'};
   const loaded=loadCloud({localPortfolio:sample,remote,failDelete:{code:'40001',message:'portfolio_version_conflict'}});
