@@ -95,9 +95,10 @@ test('sanitizes the history cache: keeps UTC closes and rejects intraday, duplic
   const now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-5*DAY).toISOString();
   const key='atlas-atelier-history-v1';
-  const close0=now-4*DAY+DAY-1;
-  const close1=now-3*DAY+DAY-1;
-  const close2=now-2*DAY+DAY-1;
+  const rangeStart=Math.floor(Date.parse(createdAt)/DAY)*DAY;
+  const close0=rangeStart+DAY-1;
+  const close1=close0+DAY;
+  const close2=close1+DAY;
   const seed={
     version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now,
     checkedWithErrors:false,lastSuccessAt:new Date(now-1000).toISOString(),
@@ -120,7 +121,7 @@ test('retries an incomplete historical fetch after five minutes instead of waiti
   let now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-5*DAY).toISOString();
   const key='atlas-atelier-history-v1';
-  const close=now-DAY+DAY-1;
+  const close=Math.floor(now/DAY)*DAY-1;
   const seed={
     version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now-60000,
     checkedWithErrors:true,lastSuccessAt:new Date(now-2*DAY).toISOString(),
@@ -161,7 +162,7 @@ test('honours Retry-After for historical 429 responses and does not let force by
   let now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-5*DAY).toISOString();
   const key='atlas-atelier-history-v1';
-  const close=now-DAY-1;
+  const close=Math.floor(now/DAY)*DAY-1;
   const seed={
     version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now-7*60*60*1000,
     checkedWithErrors:false,lastSuccessAt:new Date(now-2*DAY).toISOString(),
@@ -247,16 +248,16 @@ test('filters zero and unsafe historical close values from fresh responses',asyn
   const loaded=loadHistory({
     now,
     fetchImpl:async()=>response([
-      [1,0,0,0,'0',0,now-DAY+1],
-      [1,0,0,0,'0.00000001',0,now-DAY],
-      [1,0,0,0,'64000',0,Math.floor(now/DAY)*DAY+12*60*60*1000]
+      [1,0,0,0,'0',0,Math.floor(now/DAY)*DAY-1],
+      [1,0,0,0,'0.00000001',0,Math.floor(now/DAY)*DAY-1],
+      [1,0,0,0,'64000',0,Math.floor(now/DAY)*DAY-1-30*60*1000]
     ],200)
   });
   const result=await loaded.api.getDailyHistory(portfolio(createdAt));
   assert.equal(result.candlesBySymbol.BTC.some(row=>Number(row[1])===0),false);
   assert.equal(result.candlesBySymbol.ETH.some(row=>Number(row[1])===0),false);
   assert.equal(
-    result.candlesBySymbol.BTC.some(row=>row[0]===Math.floor(now/DAY)*DAY+12*60*60*1000),
+    result.candlesBySymbol.BTC.some(row=>row[0]===Math.floor(now/DAY)*DAY-1-30*60*1000),
     false,
     'an intraday response timestamp must not be stored as a daily close',
   );
@@ -307,8 +308,8 @@ test('stops the historical request sequence immediately after the first HTTP 429
 test('does not fabricate a successful history reception timestamp when the Edge response omits it',async()=>{
   const now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-5*DAY).toISOString();
-  const close0=now-3*DAY+DAY-1;
-  const close1=now-2*DAY+DAY-1;
+  const close1=Math.floor(now/DAY)*DAY-1;
+  const close0=close1-DAY;
   const fetchImpl=async()=>response([
     [close0,0,0,0,'60000',0,close0],
     [close1,0,0,0,'61000',0,close1]
