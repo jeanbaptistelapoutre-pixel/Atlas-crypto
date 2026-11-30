@@ -255,7 +255,11 @@
     let complete=true;
     for(const [symbol,holding] of Object.entries(portfolio.assets)){
       const mark=prices[symbol]?.price;
-      if(!mark){complete=false;positions.push({symbol,quantityUnits:holding.quantityUnits,costBasisMicro:holding.costBasisMicro,missingPrice:true});continue;}
+      if(typeof mark!=='string'||!Number.isFinite(Number(mark))||Number(mark)<=0) {
+        complete=false;
+        positions.push({symbol,quantityUnits:holding.quantityUnits,costBasisMicro:holding.costBasisMicro,missingPrice:true});
+        continue;
+      }
       const price=parseUnits(mark,8);
       const value=notionalMicro(BigInt(holding.quantityUnits),price);
       const cost=BigInt(holding.costBasisMicro);
@@ -277,7 +281,7 @@
       for(const candle of candles||[]) {
         const closeTime=Number(candle[0]);
         const closePrice=String(candle[1]);
-        if(Number.isFinite(closeTime)&&closeTime>0&&/^\d+(?:[.]\d{1,8})?$/.test(closePrice)&&parseUnits(closePrice,8,{allowZero:true})>0n) {
+        if(Number.isSafeInteger(closeTime)&&closeTime>0&&/^\d+(?:[.]\d{1,8})?$/.test(closePrice)&&Number.isFinite(Number(closePrice))&&Number(closePrice)>0&&parseUnits(closePrice,8,{allowZero:true})>0n) {
           map.set(closeTime,closePrice);
           timestamps.add(closeTime);
         }
@@ -360,7 +364,7 @@
         if(!Array.isArray(candle)||candle.length<2)continue;
         const timestamp=Number(candle[0]);
         const price=String(candle[1]);
-        if(Number.isFinite(timestamp)&&timestamp>0&&/^\d+(?:[.]\d{1,8})?$/.test(price)&&parseUnits(price,8,{allowZero:true})>0n)map.set(timestamp,price);
+        if(Number.isSafeInteger(timestamp)&&timestamp>0&&/^\d+(?:[.]\d{1,8})?$/.test(price)&&Number.isFinite(Number(price))&&Number(price)>0&&parseUnits(price,8,{allowZero:true})>0n)map.set(timestamp,price);
       }
       return map;
     };
