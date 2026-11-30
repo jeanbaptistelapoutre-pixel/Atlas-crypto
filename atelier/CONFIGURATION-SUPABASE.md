@@ -91,7 +91,7 @@ Ne jamais commiter `.env.local`. Ne pas utiliser de clé secrète.
 
 ## 4. Migrations, schéma et historique
 
-Quatre migrations sont désormais versionnées dans la branche de validation ; la quatrième a été appliquée uniquement sur DEV :
+Cinq migrations sont désormais versionnées dans la branche de validation ; les deux dernières concernent le renforcement comptable et la quatrième ainsi que la cinquième ont été appliquées uniquement sur DEV :
 
 1. `supabase/migrations/20261128230000_profiles.sql`
    - crée `public.profiles` ;
@@ -118,7 +118,11 @@ Quatre migrations sont désormais versionnées dans la branche de validation ; l
    - conserve l'API RPC, la propriété via `auth.uid()`, le contrôle de version et le modèle RPC-only ;
    - ne modifie ni les données existantes, ni les politiques RLS, ni les privilèges SQL directs sur `public.user_portfolios`.
 
-Le script de tests SQL associé est `supabase/tests/portfolio_validation.sql`. Il vérifie des portefeuilles valides et des altérations comptables, puis contrôle que les portefeuilles DEV déjà présents passent le nouveau validateur.
+5. `supabase/migrations/20261130165535_correct_portfolio_validator_volatility.sql` — DEV uniquement
+   - déclare `private.validate_portfolio_payload(jsonb)` `STABLE` plutôt que `IMMUTABLE`, car le validateur utilise `pg_catalog.to_char(timestamp without time zone, text)`, que PostgreSQL classe `STABLE` ;
+   - conserve le même corps de fonction, le même `search_path` vide et les mêmes privilèges.
+
+Le script de tests SQL associé est `supabase/tests/portfolio_validation.sql`. Il vérifie des portefeuilles valides, des altérations comptables, la volatilité `STABLE`, l'inaccessibilité du schéma `private` aux rôles navigateur et la persistance RPC, puis contrôle que les portefeuilles DEV déjà présents passent le nouveau validateur.
 
 ### État du schéma observé le 29 novembre
 
@@ -141,7 +145,7 @@ Les vérifications de privilèges confirment que anon ne peut pas exécuter ces 
 
 ### Historique des migrations — séparation DEV / Production
 
-Les trois premières migrations restent communes aux deux projets. La quatrième est volontairement appliquée uniquement sur DEV à ce stade :
+Les trois premières migrations restent communes aux deux projets. Les quatrième et cinquième sont volontairement appliquées uniquement sur DEV à ce stade :
 
 | Version | Nom | atelier-atlas-dev | atelier-atlas-prod |
 |---|---|---|---|
@@ -149,18 +153,19 @@ Les trois premières migrations restent communes aux deux projets. La quatrième
 | 20261128232000 | portfolio_cloud | appliquée | appliquée |
 | 20261129001000 | harden_rls_event_trigger_acl | appliquée | appliquée |
 | 20261130163811 | harden_portfolio_accounting_validation | **appliquée et testée** | **non appliquée** |
+| 20261130165535 | correct_portfolio_validator_volatility | **appliquée et testée** | **non appliquée** |
 
-Le contrôle Supabase `list_migrations` effectué le 30 novembre confirme quatre versions dans DEV et trois dans Production. Cet écart est intentionnel : il permet de valider la nouvelle intégrité comptable sans modifier la base Production.
+Le contrôle Supabase `list_migrations` effectué le 30 novembre confirme cinq versions dans DEV et trois dans Production. Cet écart est intentionnel : il permet de valider la nouvelle intégrité comptable sans modifier la base Production.
 
-La migration `20261130163811` a été exécutée sur DEV via l'outil de migration Supabase. Le script SQL `supabase/tests/portfolio_validation.sql` a ensuite été exécuté sans erreur :
+La migration `20261130163811` a été exécutée sur DEV via l'outil de migration Supabase, puis `20261130165535` a corrigé sa volatilité déclarée en `STABLE`. Le script SQL `supabase/tests/portfolio_validation.sql` a ensuite été exécuté sans erreur :
 - cas valides : portefeuille vide, achat, portefeuille historique sans `feeBps` sur les transactions et vente partielle ;
 - cas invalides rejetés : cash, notionnel, frais, taux de frais, identifiants dupliqués, ordre ou dates incohérents, actif non autorisé, vente excessive, quantité et coût de position incohérents, actif supplémentaire, P&L, frais cumulés et version de schéma inconnue ;
 - test d'intégration de la RPC réelle : refus d'une sauvegarde incohérente, création valide en version 1, rejet d'une version obsolète, mise à jour valide en version 2, puis suppression du portefeuille temporaire ;
 - vérification des données existantes DEV : 2 portefeuilles valides sur 2, 0 invalide, 9 transactions au total.
 
-Le test d'intégration utilise une clé dédiée `validation-rpc-test-20261130`, crée puis supprime son propre portefeuille au sein du bloc de test. Le contrôle SQL réalisé après exécution confirme qu'aucune ligne de test ne subsiste et que les 2 portefeuilles existants et leurs 9 transactions sont inchangés. Les droits RPC et les droits RLS/directs ont été contrôlés après migration. Le validateur interne est inaccessible aux rôles `anon` et `authenticated`.
+Le test d'intégration utilise une clé dédiée `validation-rpc-test-20261130`, crée puis supprime son propre portefeuille au sein du bloc de test. Le contrôle SQL réalisé après exécution confirme qu'aucune ligne de test ne subsiste et que les 2 portefeuilles existants et leurs 9 transactions sont inchangés. Le script contrôle désormais aussi que la fonction est `STABLE` et que les rôles `anon` et `authenticated` n'ont ni `USAGE` sur `private` ni `EXECUTE` sur le validateur.
 
-Ne pas rejouer les trois anciennes migrations ni lancer `migration repair` pour aligner artificiellement les historiques. Ne pas appliquer la quatrième migration en Production dans le cadre de cette PR. Toute livraison Production fera l'objet d'une décision distincte, après revue du diff, validation fonctionnelle sur Preview DEV et contrôle des prérequis.
+Ne pas rejouer les trois anciennes migrations ni lancer `migration repair` pour aligner artificiellement les historiques. Ne pas appliquer les quatrième et cinquième migrations en Production dans le cadre de cette PR. Toute livraison Production fera l'objet d'une décision distincte, après revue du diff, validation fonctionnelle sur Preview DEV et contrôle des prérequis.
 
 ### Déclencheur technique RLS
 
@@ -253,6 +258,7 @@ Ces alertes ne constituent pas une autorisation à assouplir RLS ou les privilè
 - `supabase/migrations/20261128232000_portfolio_cloud.sql`
 - `supabase/migrations/20261129001000_harden_rls_event_trigger_acl.sql`
 - `supabase/migrations/20261130163811_harden_portfolio_accounting_validation.sql` (DEV uniquement à ce stade)
+- `supabase/migrations/20261130165535_correct_portfolio_validator_volatility.sql` (DEV uniquement à ce stade)
 - `supabase/tests/portfolio_validation.sql`
 - `atelier/CLOUD-PORTFOLIO-MIGRATION.md`
 - [Supabase — Event Triggers](https://supabase.com/docs/guides/database/postgres/event-triggers)
