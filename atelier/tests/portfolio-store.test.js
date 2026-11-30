@@ -53,7 +53,8 @@ test('does not delete or overwrite unreadable local data when JSON is corrupted'
   const raw='{not valid JSON';
   const loaded=loadStore({seed:{'atlas-atelier-portfolio-v1':raw}});
   assert.equal(loaded.store.load(),null);
-  assert.match(loaded.store.getLoadIssue(),/pas pu être lues/);
+  assert.match(loaded.store.getLoadIssue(),/fichier local est illisible/);
+  assert.equal(loaded.store.isStorageUnavailable(),false);
   assert.equal(loaded.values.get('atlas-atelier-portfolio-v1'),raw);
 });
 
@@ -61,7 +62,8 @@ test('reports blocked localStorage reads without silently deleting data',()=>{
   const raw='preserve-me';
   const loaded=loadStore({seed:{'atlas-atelier-portfolio-v1':raw},failRead:true});
   assert.equal(loaded.store.load(),null);
-  assert.match(loaded.store.getLoadIssue(),/pas pu être lues/);
+  assert.match(loaded.store.getLoadIssue(),/stockage local est inaccessible/);
+  assert.equal(loaded.store.isStorageUnavailable(),true);
   assert.equal(loaded.values.get('atlas-atelier-portfolio-v1'),raw);
 });
 
