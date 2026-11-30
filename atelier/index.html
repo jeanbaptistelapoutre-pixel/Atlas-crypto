@@ -242,8 +242,8 @@
                   <div><span>PERFORMANCE PORTEFEUILLE</span><strong id="history-return">—</strong><small id="history-range-label">Depuis la création</small></div>
                   <div><span>DRAWDOWN MAXIMAL</span><strong id="history-drawdown">—</strong><small id="history-drawdown-label">Sur la période affichée</small></div>
                   <div><span>CLÔTURES COMPLÈTES</span><strong id="history-points">—</strong><small>Valorisations journalières</small></div>
-                  <div><span>BENCHMARK BTC</span><strong id="benchmark-btc-return">—</strong><small id="benchmark-btc-return-detail">Achat-conservation fictif</small></div>
-                  <div><span>BENCHMARK ETH</span><strong id="benchmark-eth-return">—</strong><small id="benchmark-eth-return-detail">Achat-conservation fictif</small></div>
+                  <div data-benchmark-stat="btc" hidden><span>BENCHMARK BTC</span><strong id="benchmark-btc-return">—</strong><small id="benchmark-btc-return-detail">Achat-conservation fictif</small></div>
+                  <div data-benchmark-stat="eth" hidden><span>BENCHMARK ETH</span><strong id="benchmark-eth-return">—</strong><small id="benchmark-eth-return-detail">Achat-conservation fictif</small></div>
                 </div>
                 <div class="history-maturity" id="history-maturity" hidden>
                   <div class="history-maturity-heading">
@@ -264,19 +264,22 @@
                   </div>
                   <div class="history-toolbar-actions"><span id="history-source-label">Binance Spot · UTC</span><button class="text-button" id="export-track-record" type="button" disabled>Exporter le track record CSV ↗</button><button class="text-button" id="refresh-history" type="button">↻ Actualiser l’historique</button></div>
                 </div>
-                <div class="performance-legend" aria-label="Légende du graphique">
-                  <span class="performance-legend-item" data-legend-series="portfolio"><i class="legend-swatch legend-atlas"></i>Portefeuille Atlas</span>
-                  <span class="performance-legend-item" data-legend-series="btc"><i class="legend-swatch legend-btc"></i>Bitcoin · achat-conservation</span>
-                  <span class="performance-legend-item" data-legend-series="eth"><i class="legend-swatch legend-eth"></i>Ethereum · achat-conservation</span>
+                <div class="performance-legend" aria-label="Séries et comparaisons du graphique">
+                  <span class="performance-legend-item"><i class="legend-swatch legend-atlas"></i>Portefeuille Atlas</span>
+                  <span class="performance-legend-label">Comparer avec</span>
+                  <button type="button" class="performance-legend-toggle" data-toggle-series="BTC" aria-pressed="false" hidden><i class="legend-swatch legend-btc"></i>Bitcoin</button>
+                  <button type="button" class="performance-legend-toggle" data-toggle-series="ETH" aria-pressed="false" hidden><i class="legend-swatch legend-eth"></i>Ethereum</button>
                 </div>
-                <p class="performance-method-note" id="history-method-note">Atlas : variation de la valeur totale du portefeuille (liquidités et positions). Benchmarks BTC/ETH : simulations séparées d’un capital initial investi à 100 % dans un seul actif puis conservé.</p>
+                <p class="performance-method-note" id="history-method-note">La courbe Atlas représente la valeur totale du portefeuille (liquidités et positions). Les comparaisons BTC et ETH sont facultatives : activez-les pour mesurer votre résultat face à un achat-conservation fictif.</p>
                 <div class="performance-chart-state" id="history-chart-state" role="status" aria-live="polite" hidden>
                   <strong>Une deuxième clôture journalière est nécessaire.</strong>
                   <p>Une seule clôture UTC complète est disponible pour cette période. Le point de départ du portefeuille n’est pas une clôture de marché.</p>
                 </div>
                 <div class="performance-chart-wrap" hidden>
-                  <svg id="performance-chart" viewBox="0 0 1000 310" role="img" aria-label="Valeur du portefeuille et benchmarks aux clôtures journalières UTC"></svg>
+                  <svg id="performance-chart" viewBox="0 0 1000 310" role="group" tabindex="0" aria-label="Graphique interactif de la valeur du portefeuille. Utilisez les flèches gauche et droite pour parcourir les clôtures journalières."></svg>
+                  <div class="performance-chart-tooltip" id="performance-chart-tooltip" role="status" aria-live="polite" hidden></div>
                 </div>
+                <p class="chart-interaction-hint">Survolez la courbe pour voir une date et sa valorisation. Sur téléphone, appuyez ou faites glisser le doigt sur le graphique. Vous pouvez aussi utiliser les flèches du clavier.</p>
                 <p class="history-status" id="history-status" role="status" aria-live="polite">Préparation de l’historique…</p>
               </div>
               <div class="track-placeholder" id="history-empty">
