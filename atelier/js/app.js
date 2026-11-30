@@ -380,7 +380,8 @@
     if(vertical){vertical.setAttribute('x1',x.toFixed(2));vertical.setAttribute('x2',x.toFixed(2));}
     if(atlasDot){atlasDot.setAttribute('cx',x.toFixed(2));atlasDot.setAttribute('cy',y.toFixed(2));atlasDot.style.display='';}
 
-    const rows=['<div class="chart-tooltip-row atlas"><span>Portefeuille Atlas</span><strong>'+fmt.escapeHtml(fmt.formatUsdc(point.valueMicro))+'</strong></div>'];
+    const isSpot=point.kind==='spot-current';
+    const rows=['<div class="chart-tooltip-row atlas"><span>Portefeuille Atlas'+(isSpot?' · Spot':'')+'</span><strong>'+fmt.escapeHtml(fmt.formatUsdc(point.valueMicro))+'</strong></div>'];
     for(const symbol of ['BTC','ETH']) {
       const dot=crosshair.querySelector('[data-crosshair-series="'+symbol.toLowerCase()+'"]');
       const benchmark=state.benchmarkByTime[symbol].get(point.timestamp);
@@ -395,12 +396,18 @@
         rows.push('<div class="chart-tooltip-row '+symbol.toLowerCase()+'"><span>'+name+' · achat-conservation</span><strong>'+fmt.escapeHtml(fmt.formatUsdc(benchmark))+'</strong></div>');
       }
     }
-    const firstValue=Number(BigInt(state.portfolioPoints[0].valueMicro));
-    const changePct=firstValue>0?(Number(BigInt(point.valueMicro))/firstValue-1)*100:null;
+    const initialCapital=Number(BigInt(state.initialCapitalMicro));
+    const changePct=initialCapital>0?(Number(BigInt(point.valueMicro))/initialCapital-1)*100:null;
     const changeClass=changePct===null?'':changePct>0?'positive':changePct<0?'negative':'';
-    const dateText=state.dateFormatter.format(new Date(point.timestamp));
-    tooltip.innerHTML='<div class="chart-tooltip-date">'+fmt.escapeHtml(dateText)+' · clôture UTC</div>'+rows.join('')+
-      '<div class="chart-tooltip-change '+changeClass+'">Évolution depuis la première clôture : '+(changePct===null?'—':fmt.escapeHtml(fmt.formatPct(changePct)))+'</div>';
+    const dateText=isSpot
+      ?state.localDateFormatter.format(new Date(point.timestamp))
+      :state.dateFormatter.format(new Date(point.timestamp));
+    const dateLabel=isSpot
+      ?(point.stale?'Dernière valorisation disponible · cours en cache':'Dernière valorisation Spot reçue')
+      :dateText+' · clôture UTC';
+    const dateDetail=isSpot?dateText:dateLabel;
+    tooltip.innerHTML='<div class="chart-tooltip-date">'+fmt.escapeHtml(dateLabel)+'</div><div class="chart-tooltip-date chart-tooltip-subdate">'+fmt.escapeHtml(dateDetail)+'</div>'+rows.join('')+
+      '<div class="chart-tooltip-change '+changeClass+'">Évolution depuis la création : '+(changePct===null?'—':fmt.escapeHtml(fmt.formatPct(changePct)))+'</div>';
     tooltip.hidden=false;
 
     const svgRect=svg.getBoundingClientRect();
@@ -705,7 +712,8 @@
         },
         width,height,left,right,top,bottom,plotWidth,plotHeight,firstTimestamp,lastTimestamp,xAt,yAt,
         dateFormatter:tooltipDateFormatter,
-        localDateFormatter:tooltipLocalDateFormatter
+        localDateFormatter:tooltipLocalDateFormatter,
+        initialCapitalMicro:portfolio.initialCapitalMicro
       };
       historyChartPinned=false;historyChartPointerActive=false;clearHistoryChartSelection();
 
