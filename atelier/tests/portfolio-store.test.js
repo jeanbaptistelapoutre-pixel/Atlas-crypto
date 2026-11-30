@@ -125,7 +125,7 @@ test('a cloud deletion tombstone prevents a stale local portfolio from being res
 test('does not migrate a legacy local portfolio after its deletion tombstone was recorded',()=>{
   const account='11111111-1111-4111-8111-111111111111';
   const loaded=loadStore({seed:{
-    'atlas-atelier-portfolio-v1':JSON.stringify(loadedPlaceholder()),
+    'atlas-atelier-portfolio-v1':'old-legacy-portfolio',
     'atlas-atelier-portfolio-v1:cloud-deleted':'1'
   }});
   loaded.store.setUser(account);
