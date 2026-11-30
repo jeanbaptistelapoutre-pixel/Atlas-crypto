@@ -67,9 +67,7 @@
     marketStateText.textContent = message;
   }
   function canTrade() {
-    const receivedAt=Date.parse(marketsUpdatedAt||'');
-    const age=Date.now()-receivedAt;
-    return markets.length>0&&Number.isFinite(receivedAt)&&age>=0&&age<120000;
+    return markets.length>0&&engine.isMarketQuoteTradable(marketsUpdatedAt,marketsStale);
   }
   let portfolioSaveBusy=false;
   async function save(nextPortfolio=portfolio) {
