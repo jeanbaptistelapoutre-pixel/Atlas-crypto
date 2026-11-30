@@ -164,6 +164,18 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       () => parseHistoryRequest({ symbols: ["BTC", "FAKE"] }),
       "unsupported history symbol",
     );
+    assertThrows(
+      () => parseHistoryRequest({ symbols: ["BTC"], startTimeBySymbol: { BTC: true } }),
+      "boolean history start time",
+    );
+    assertThrows(
+      () => parseHistoryRequest({ symbols: ["BTC"], startTimeBySymbol: { BTC: null } }),
+      "null history start time",
+    );
+    assertThrows(
+      () => parseHistoryRequest({ symbols: ["BTC"], startTimeBySymbol: { BTC: "2026-11-30" } }),
+      "string date history start time",
+    );
 
     // Simulate two users arriving before the first ticker request has filled the shared cache.
     let cachedRecord: Record<string, unknown> | null = null;
