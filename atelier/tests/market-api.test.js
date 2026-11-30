@@ -72,9 +72,11 @@ test('ticker endpoint fetches one fixed allow-listed batch and returns sanitized
   assert.deepEqual(JSON.parse(upstream.searchParams.get('symbols')), [
     'BTCUSDC', 'ETHUSDC', 'SOLUSDC', 'XRPUSDC', 'BNBUSDC', 'DOGEUSDC', 'ADAUSDC', 'LINKUSDC'
   ]);
-  assert.equal(res.body.length, 8);
-  assert.equal(res.body.some(item => item.symbol === 'FAKEUSDC'), false);
-  assert.deepEqual(Object.keys(res.body[0]).sort(), ['lastPrice', 'priceChangePercent', 'symbol']);
+  assert.equal(res.body.items.length, 8);
+  assert.equal(res.body.items.some(item => item.symbol === 'FAKEUSDC'), false);
+  assert.deepEqual(Object.keys(res.body.items[0]).sort(), ['lastPrice', 'priceChangePercent', 'symbol']);
+  assert.equal(res.body.source, 'Binance Spot');
+  assert.ok(Number.isFinite(Date.parse(res.body.updatedAt)));
   assert.equal(res.headers['vercel-cdn-cache-control'], 'public, s-maxage=20, stale-while-revalidate=40');
   assert.equal(res.headers['cache-control'], 'public, max-age=0, must-revalidate');
   assert.equal(res.headers['x-content-type-options'], 'nosniff');
@@ -136,7 +138,9 @@ test('klines endpoint accepts one supported symbol and fixes Binance interval an
   assert.equal(upstream.searchParams.get('limit'), '1000');
   assert.equal(upstream.searchParams.has('startTime'), false);
   assert.equal(upstream.searchParams.has('endTime'), false);
-  assert.deepEqual(res.body, [[now - 86400000 - 1, '1.5'], [now - 1, '1.7']]);
+  assert.deepEqual(res.body.candles, [[now - 86400000 - 1, '1.5'], [now - 1, '1.7']]);
+  assert.equal(res.body.source, 'Binance Spot · clôtures journalières UTC');
+  assert.ok(Number.isFinite(Date.parse(res.body.updatedAt)));
   assert.equal(res.headers['vercel-cdn-cache-control'], 'public, s-maxage=1800, stale-while-revalidate=3600');
 });
 
