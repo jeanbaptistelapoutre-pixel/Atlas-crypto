@@ -90,7 +90,7 @@
     catch(error) { console.warn('Atelier : cache historique non enregistré.',error); return false; }
   }
 
-  async function fetchAssetHistory(asset,startTime,now) {
+  async function fetchAssetHistory(asset,now) {
     // The server fixes the Binance interval/limit and caches the allow-listed daily series.
     // Client-side range filtering still preserves the portfolio's 1,000-close UTC window.
     const url='/api/market/klines?symbol='+encodeURIComponent(asset.symbol);
@@ -140,12 +140,10 @@
       const asset=assetBySymbol[symbol];
       const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isFinite(Number(row[0]))&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))):[];
       let merged=existing.filter(row=>Number(row[0])>=rangeStart&&Number(row[0])<=now-1);
-      const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
-      const startTime=lastClose?lastClose+1:rangeStart;
       if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
         attemptedRefresh=true;
         try {
-          const fresh=await fetchAssetHistory(asset,startTime,now);
+          const fresh=await fetchAssetHistory(asset,now);
           const byTime=new Map(merged.map(row=>[Number(row[0]),row]));
           fresh.forEach(row=>byTime.set(Number(row[0]),row));
           merged=[...byTime.values()].sort((a,b)=>Number(a[0])-Number(b[0])).slice(-MAX_DAYS);
