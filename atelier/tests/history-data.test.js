@@ -211,7 +211,7 @@ test('requests the shared daily endpoint once per asset and leaves interval and 
   const loaded=loadHistory({
     now,
     fetchImpl:async url=>{
-      requested.push(new URL(url));
+      requested.push(String(url));
       return response([],200);
     }
   });
