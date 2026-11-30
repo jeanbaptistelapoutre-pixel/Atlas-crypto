@@ -581,7 +581,7 @@
     const preciseRangeLabel=historyRange==='all'&&hasComparableWindow&&!historyInfo?.truncated
       ?'Depuis la première clôture UTC commune'
       :rangeLabel;
-    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · dates UTC communes avec '+comparisonNames:' · valeur totale du portefeuille Atlas')+(periodReturn===null?' · deux clôtures complètes requises':'');
+    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · clôtures UTC communes avec '+comparisonNames:' · clôtures UTC du portefeuille Atlas')+(periodReturn===null?' · deux clôtures complètes requises':'');
     $('#history-points').textContent=String(visibleDaily.length);
 
     const drawdownAvailable=summary.maxDrawdownPct!==null;
