@@ -164,6 +164,21 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
   }
 }
 
+function validateCachedHistoryRows(payload: unknown): boolean {
+  if (!Array.isArray(payload) || payload.length > MAX_DAYS) return false;
+  const seen = new Set<number>();
+  const now = Date.now();
+  for (const row of payload) {
+    if (!Array.isArray(row) || row.length !== 2 ||
+      !Number.isSafeInteger(row[0]) || row[0] <= 0 || row[0] > now - 1 ||
+      typeof row[1] !== "string" ||
+      !/^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) || Number(row[1]) <= 0 ||
+      seen.has(row[0])) return false;
+    seen.add(row[0]);
+  }
+  return true;
+}
+
 async function readCache(cacheKey: string): Promise<CacheEntry | null> {
   const result = await rpc<CacheEntry | null>("market_data_cache_read", {
     p_cache_key: cacheKey,
@@ -176,6 +191,13 @@ async function readCache(cacheKey: string): Promise<CacheEntry | null> {
     typeof result.staleUntil !== "string" || !Number.isFinite(Date.parse(result.staleUntil)) ||
     Date.parse(result.expiresAt) > Date.parse(result.staleUntil)) {
     console.error("market-data cache RPC returned a malformed cache record", cacheKey);
+    throw new MarketDataServiceError();
+  }
+  const payloadValid = cacheKey === "ticker:all"
+    ? validateCachedTickers(result.payload, result.fetchedAt) !== null
+    : validateCachedHistoryRows(result.payload);
+  if (!payloadValid) {
+    console.error("market-data cache RPC returned a malformed payload", cacheKey);
     throw new MarketDataServiceError();
   }
   return result;
@@ -655,4 +677,4 @@ if (import.meta.main) {
   Deno.serve(handleRequest);
 }
 
-export { handleRequest, parseHistoryRequest, validateCachedTickers, cachePayloadRows };
+export { handleRequest, parseHistoryRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows };
