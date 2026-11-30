@@ -349,12 +349,19 @@ begin
     raise exception 'portfolio validation test failed: reactivated portfolio was not returned as active';
   end if;
 
-  -- Retrying a delete with the previous version is safe if the first response
-  -- was lost after the database committed the tombstone.
+  -- First deletion commits version 5. Simulate a lost HTTP response by
+  -- repeating the same request with expected version 4: it must acknowledge
+  -- the existing tombstone without incrementing it again.
   v_rpc_result := public.delete_my_portfolio(4, v_test_portfolio_key);
   if v_rpc_result->>'deleted' is distinct from 'true'
     or v_rpc_result->>'version' is distinct from '5' then
-    raise exception 'portfolio validation test failed: retry did not acknowledge the committed tombstone';
+    raise exception 'portfolio validation test failed: initial version-4 deletion did not create version-5 tombstone';
+  end if;
+
+  v_rpc_result := public.delete_my_portfolio(4, v_test_portfolio_key);
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '5' then
+    raise exception 'portfolio validation test failed: retry did not acknowledge the committed tombstone without incrementing it';
   end if;
 
   -- Deleting a portfolio that has never been saved to the cloud must still
