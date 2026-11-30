@@ -91,7 +91,7 @@ function response(payload,status=200,headers={}) {
   return {ok:status>=200&&status<300,status,json:async()=>payload,headers:{get:name=>normalized[String(name).toLowerCase()]??null}};
 }
 
-test('sanitizes the history cache: sorts closes, deduplicates timestamps and rejects invalid or future prices',async()=>{
+test('sanitizes the history cache: keeps UTC closes and rejects intraday, duplicate, invalid or future rows',async()=>{
   const now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-5*DAY).toISOString();
   const key='atlas-atelier-history-v1';
@@ -102,7 +102,7 @@ test('sanitizes the history cache: sorts closes, deduplicates timestamps and rej
     version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now,
     checkedWithErrors:false,lastSuccessAt:new Date(now-1000).toISOString(),
     candles:{
-      BTC:[[close2,'61000'],[close0,'0.12345678'],[close1,'60000'],[close2,'62000'],[now+DAY,'63000'],[now-5000,'0'],[now-4000,'0.000000001'],[now-3000,'9'.repeat(400)]],
+      BTC:[[close2,'61000'],[close0,'0.12345678'],[close1,'60000'],[close2,'62000'],[close2-30*60*1000,'62001'],[now+DAY,'63000'],[now-5000,'0'],[now-4000,'0.000000001'],[now-3000,'9'.repeat(400)]],
       ETH:[[close1,'3000']]
     }
   };
@@ -248,12 +248,18 @@ test('filters zero and unsafe historical close values from fresh responses',asyn
     now,
     fetchImpl:async()=>response([
       [1,0,0,0,'0',0,now-DAY+1],
-      [1,0,0,0,'0.00000001',0,now-DAY]
+      [1,0,0,0,'0.00000001',0,now-DAY],
+      [1,0,0,0,'64000',0,Math.floor(now/DAY)*DAY+12*60*60*1000]
     ],200)
   });
   const result=await loaded.api.getDailyHistory(portfolio(createdAt));
   assert.equal(result.candlesBySymbol.BTC.some(row=>Number(row[1])===0),false);
   assert.equal(result.candlesBySymbol.ETH.some(row=>Number(row[1])===0),false);
+  assert.equal(
+    result.candlesBySymbol.BTC.some(row=>row[0]===Math.floor(now/DAY)*DAY+12*60*60*1000),
+    false,
+    'an intraday response timestamp must not be stored as a daily close',
+  );
 });
 
 
