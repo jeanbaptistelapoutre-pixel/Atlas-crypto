@@ -22,6 +22,59 @@ function loadHistory({now,fetchImpl,initialStorage={}}) {
     removeItem:key=>{delete storage[key];}
   };
   const window={AtlasMarketData:{assets}};
+  window.AtlasSupabaseClient={functions:{invoke:async(name,{body})=>{
+    assert.equal(name,'market-data');
+    assert.equal(body.action,'history');
+    const symbol=body.symbols[0];
+    const asset=assets.find(item=>item.symbol===symbol);
+    assert.ok(asset,'requested asset must be supported');
+    const startTime=body.startTimeBySymbol[symbol];
+    const url='https://data-api.binance.vision/api/v3/klines?symbol='+encodeURIComponent(asset.pair)+
+      '&interval=1d&startTime='+Math.floor(startTime)+'&endTime='+Math.floor(now)+'&limit=1000';
+    const response=await fetchImpl(url);
+    if(!response.ok) {
+      const header=response.headers?.get?.('Retry-After')||'';
+      const seconds=Number(header);
+      const date=Date.parse(header);
+      const retryAfterMs=Number.isFinite(seconds)&&seconds>=0?seconds*1000:
+        Number.isFinite(date)?Math.max(0,date-now):null;
+      const message=response.status===429
+        ?'La source historique limite temporairement les requêtes.'
+        :response.status===418
+          ?'Binance a temporairement bloqué les requêtes historiques depuis cette adresse IP.'
+          :'La source historique a répondu avec une erreur ('+response.status+').';
+      return {data:{
+        candlesBySymbol:{},
+        symbols:[symbol],
+        errors:[{symbol,message,status:response.status,retryAfterMs}],
+        sources:{[symbol]:'unavailable'},
+        updatedAt:null,
+        checkedAt:new Date(now).toISOString()
+      },error:null};
+    }
+    const payload=await response.json();
+    if(!Array.isArray(payload)) {
+      return {data:{
+        candlesBySymbol:{},
+        symbols:[symbol],
+        errors:[{symbol,message:'Format de données historiques inattendu.',status:null,retryAfterMs:null}],
+        sources:{[symbol]:'unavailable'},
+        updatedAt:null,
+        checkedAt:new Date(now).toISOString()
+      },error:null};
+    }
+    const rows=payload.filter(row=>Array.isArray(row)&&row.length>=7)
+      .map(row=>[Number(row[6]),String(row[4])])
+      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^[0-9]+(?:[.][0-9]{1,8})?$/.test(row[1])&&Number(row[1])>0);
+    return {data:{
+      candlesBySymbol:{[symbol]:rows},
+      symbols:[symbol],
+      errors:[],
+      sources:{[symbol]:'refreshed'},
+      updatedAt:new Date(now).toISOString(),
+      checkedAt:new Date(now).toISOString()
+    },error:null};
+  }}};
   const context=vm.createContext({
     window,localStorage,fetch:fetchImpl,AbortController,setTimeout,clearTimeout,console,
     Date:makeDate(now),URL
