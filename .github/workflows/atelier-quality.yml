@@ -6,9 +6,11 @@ on:
       - main
       - feature/atelier-mvp
       - feature/atelier-auth
+      - feat/market-data-edge-cache
     paths:
       - 'api/**'
       - 'atelier/**'
+      - 'supabase/**'
       - '.github/workflows/atelier-quality.yml'
   pull_request:
     branches:
@@ -16,6 +18,7 @@ on:
     paths:
       - 'api/**'
       - 'atelier/**'
+      - 'supabase/**'
       - '.github/workflows/atelier-quality.yml'
   workflow_dispatch:
 
@@ -44,6 +47,12 @@ jobs:
         run: find api atelier/js atelier/tests -type f -name '*.js' -print0 | xargs -0 -r -n1 node --check
       - name: Run Atelier unit tests
         run: node --test atelier/tests/*.test.js
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - name: Check market-data Edge Function types
+        run: deno check supabase/functions/market-data/index.ts
       - name: Check patch whitespace
         shell: bash
         run: |
