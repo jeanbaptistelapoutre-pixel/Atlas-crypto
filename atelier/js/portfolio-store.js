@@ -2,6 +2,7 @@
   'use strict';
   const LEGACY_KEY='atlas-atelier-portfolio-v1';
   const DELETED_SUFFIX=':cloud-deleted';
+  const LEGACY_OWNER_KEY=LEGACY_KEY+':legacy-owner';
   let currentKey=LEGACY_KEY;
   const deletionMarkerKey=()=>currentKey+DELETED_SUFFIX;
   let lastLoadIssue=null;
@@ -18,8 +19,18 @@
       const legacyWasDeleted=localStorage.getItem(LEGACY_KEY+DELETED_SUFFIX)==='1';
       const legacyValue=localStorage.getItem(LEGACY_KEY);
       if(!scopedWasDeleted&&!legacyWasDeleted&&scopedValue===null&&legacyValue!==null) {
-        localStorage.setItem(scopedKey,legacyValue);
-        localStorage.removeItem(LEGACY_KEY);
+        // Claim the unscoped legacy backup before copying it. If removing the
+        // old key later fails, a different account must not import the same
+        // legacy data on this shared browser.
+        let legacyOwner=localStorage.getItem(LEGACY_OWNER_KEY);
+        if(legacyOwner===null) {
+          localStorage.setItem(LEGACY_OWNER_KEY,userId.toLowerCase());
+          legacyOwner=localStorage.getItem(LEGACY_OWNER_KEY);
+        }
+        if(legacyOwner===userId.toLowerCase()) {
+          localStorage.setItem(scopedKey,legacyValue);
+          localStorage.removeItem(LEGACY_KEY);
+        }
       }
       currentKey=scopedKey;
       lastLoadIssue=null;
