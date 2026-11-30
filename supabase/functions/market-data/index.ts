@@ -232,7 +232,7 @@ function cachePayloadRows(entry: CacheEntry | null): Array<[number, string]> {
   if (!entry || !Array.isArray(entry.payload)) return [];
   return entry.payload.filter((row): row is [number, string] =>
     Array.isArray(row) && row.length === 2 &&
-    Number.isSafeInteger(row[0]) && typeof row[1] === "string" &&
+    Number.isSafeInteger(row[0]) && row[0] > 0 && typeof row[1] === "string" &&
     /^[0-9]+(?:\.[0-9]{1,8})?$/.test(row[1]) && Number(row[1]) > 0
   ).sort((a, b) => a[0] - b[0]);
 }
@@ -334,10 +334,40 @@ async function runUpstream<T>(work: () => Promise<T>, minIntervalMs: number): Pr
   }
 }
 
+function validateCachedTickers(payload: unknown, fetchedAt: string): Array<Record<string, unknown>> | null {
+  if (!Array.isArray(payload)) return null;
+  const bySymbol = new Map<string, Record<string, unknown>>();
+  for (const raw of payload) {
+    if (!raw || typeof raw !== "object") continue;
+    const item = raw as Record<string, unknown>;
+    if (typeof item.symbol !== "string") continue;
+    const asset = ASSET_BY_SYMBOL.get(item.symbol as never);
+    const price = typeof item.price === "string" ? item.price : "";
+    if (!asset || !/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price) || Number(price) <= 0) continue;
+    const rawFetchedAt = typeof item.fetchedAt === "string" && Number.isFinite(Date.parse(item.fetchedAt))
+      ? new Date(item.fetchedAt).toISOString()
+      : fetchedAt;
+    const change = typeof item.change24h === "number" && Number.isFinite(item.change24h)
+      ? item.change24h
+      : null;
+    bySymbol.set(asset.symbol, {
+      symbol: asset.symbol,
+      name: asset.name,
+      pair: asset.pair,
+      mark: asset.mark,
+      price,
+      change24h: change,
+      fetchedAt: rawFetchedAt,
+      source: "Binance Spot",
+    });
+  }
+  return bySymbol.size ? [...bySymbol.values()] : null;
+}
+
 function staleTicker(entry: CacheEntry, error: unknown): Response {
   const message = error instanceof Error ? error.message : "Actualisation temporairement indisponible.";
   return jsonResponse({
-    items: Array.isArray(entry.payload) ? entry.payload : [],
+    items: entry.payload,
     updatedAt: entry.fetchedAt,
     source: "Binance Spot",
     stale: true,
@@ -359,6 +389,14 @@ async function getTickers(force: boolean): Promise<Response> {
       }, 503, new Headers(), { "Retry-After": "5" });
     }
     throw error;
+  }
+  if (entry) {
+    const cachedItems = validateCachedTickers(entry.payload, entry.fetchedAt);
+    if (cachedItems) entry = { ...entry, payload: cachedItems };
+    else {
+      console.error("market-data discarded malformed ticker cache payload");
+      entry = null;
+    }
   }
   if (!force && cacheFresh(entry)) {
     return jsonResponse({
@@ -383,6 +421,12 @@ async function getTickers(force: boolean): Promise<Response> {
     }, 200, new Headers());
   } catch (error) {
     if (cacheStaleUsable(entry)) return staleTicker(entry!, error);
+    if (error instanceof MarketDataServiceError) {
+      return jsonResponse({
+        error: "market_data_service_unavailable",
+        message: "Le service de données de marché est temporairement indisponible. Réessayez dans quelques instants.",
+      }, 503, new Headers(), { "Retry-After": "5" });
+    }
     const upstreamStatus = (error as UpstreamError).status;
     const status = upstreamStatus === 429 || upstreamStatus === 503 ? 503 : 502;
     const retryAfterMs = (error as UpstreamError).retryAfterMs;
