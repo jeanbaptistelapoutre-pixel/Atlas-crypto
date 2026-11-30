@@ -97,6 +97,6 @@ Le dépôt GitHub est relié à Vercel. La branche `main` alimente la Production
 - HEAD Production : `51307d0d1005e5fb7bfe2d25949d06bb1140268c` ; déploiement Vercel `dpl_CfsB6ggTR27Y2xAZ9qQuxxPDQm6Q`, état `READY`.
 - CI de la PR #12 et CI après fusion sur `main` : 90 tests réussis, 0 échec ; syntaxe JavaScript et `git diff --check` validés.
 - Preview DEV finale de la PR #12 : déploiement READY sur le commit `f75a66b75076418fa8eb85484d66fdc8bc7aa768`. Le rendu desktop/mobile avait été validé sur le code d'interface avant la synchronisation, qui n'a pas modifié ces fichiers.
-- Le contrôle Vercel après livraison n'a remonté aucune erreur Runtime sur la fenêtre de 30 minutes observée.
+- Le contrôle Runtime Vercel effectué juste après le passage du déploiement à READY n'a remonté aucune erreur ; cette vérification très précoce ne constitue pas une observation prolongée de stabilité.
 
 Avant d'ouvrir largement les inscriptions à l'Atelier, renforcer d'abord la validation comptable côté serveur des portefeuilles RPC sur DEV, puis préparer une livraison Production séparée. Configurer également un SMTP personnalisé avec domaine d'envoi vérifié et développer un proxy/cache de marché avec limitation centralisée avant une montée en charge : les appels de marché restent actuellement effectués depuis le navigateur.
