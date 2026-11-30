@@ -68,7 +68,6 @@
 .m13-controls>label,.m13-controls>div>label{color:#334155;font-size:12px;font-weight:700}
 .m13-controls select,.m13-controls input{width:100%;min-width:0;padding:10px 11px;border:1px solid #bdc9d8;border-radius:8px;background:#fff;color:#172033;font:inherit;font-size:13px}
 .m13-controls select:focus-visible,.m13-controls input:focus-visible,.m13-lab button:focus-visible{outline:3px solid #0284c7;outline-offset:2px}
-.m13-controls>div# m13-limit-field{grid-column:1/-1}
 #m13-limit-field{grid-column:1/-1;display:grid;grid-template-columns:minmax(150px,.8fr) minmax(0,1.2fr);gap:9px 13px;align-items:center}
 #m13-limit-field[hidden]{display:none}
 .m13-order-actions{grid-column:1/-1;display:flex;gap:9px;flex-wrap:wrap;margin-top:4px}
