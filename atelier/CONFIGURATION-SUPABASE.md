@@ -68,7 +68,7 @@ Les contrôles HTTP sur cette version confirment :
 
 **Limite importante :** cette Preview est au commit `5c8bf...` et précède le correctif d'isolation des sessions cloud arrivé ensuite sur la branche. Elle peut servir à observer le graphique et le cercle, mais ne doit pas servir à valider le changement de compte, la sauvegarde en vol ou l'état final de livraison.
 
-Le déploiement exact du HEAD courant `95f5f5a4d3d4e6cffa76ab6242f086778c825444` n'est pas encore disponible. Les demandes manuelles de déploiement ont reçu HTTP 402 : limite gratuite Vercel `api-deployments-free-per-day` atteinte (plus de 100 déploiements API dans la journée ; Vercel indiquait de réessayer après 24 heures). Ne pas modifier le plan ou les paramètres de l'équipe sans décision du propriétaire.
+Le déploiement exact du HEAD courant de la branche n'est pas encore disponible. Les demandes manuelles de déploiement ont reçu HTTP 402 : limite gratuite Vercel `api-deployments-free-per-day` atteinte (plus de 100 déploiements API dans la journée ; Vercel indiquait de réessayer après 24 heures). Ne pas modifier le plan ou les paramètres de l'équipe sans décision du propriétaire.
 
 Le code, les tests et la PR restent disponibles sur la branche de développement. Cette version ajoute :
 - un instantané Spot issu exactement de la même valorisation que le tableau de bord, relié à la dernière clôture UTC par un trait en pointillés ;
@@ -78,7 +78,7 @@ Le code, les tests et la PR restent disponibles sur la branche de développement
 - une palette de couleurs distinctes pour USDC et les huit actifs ;
 - une répartition interactive : survol, toucher, clic et clavier mettent en évidence une portion et affichent quantité, valeur et poids.
 
-Les contrôles automatisés du dernier HEAD applicatif validé réussissent : **105 tests Node.js, 0 échec** ; `deno check`, le test Deno de comportement Edge Function et `git diff --check` passent également. Les tests de stockage distinguent les données locales corrompues d'une API de stockage navigateur indisponible : le second cas ne doit pas bloquer la création d'un portefeuille cloud. Les tests couvrent aussi suppression locale partielle, marqueur account-scoped, migration legacy et quota plein. Les tests cloud vérifient que l'échec de la copie locale ne transforme pas une suppression cloud déjà validée en échec apparent. Le test Edge simule les pannes RPC/cache, les caches corrompus qui se reconstruisent et les requêtes simultanées ticker/historique qui réutilisent le cache.
+Les contrôles automatisés du dernier HEAD applicatif validé réussissent : **118 tests Node.js, 0 échec** ; `deno check`, le test Deno de comportement Edge Function et `git diff --check` passent également. Les tests de stockage distinguent les données locales corrompues d'une API de stockage navigateur indisponible : le second cas ne doit pas bloquer la création d'un portefeuille cloud. Les tests couvrent aussi suppression locale partielle, marqueur account-scoped, migration legacy et quota plein. Les tests cloud vérifient que l'échec de la copie locale ne transforme pas une suppression cloud déjà validée en échec apparent. Le test Edge simule les pannes RPC/cache, les caches corrompus qui se reconstruisent et les requêtes simultanées ticker/historique qui réutilisent le cache.
 
 ### Production — projet actif et déployé
 
@@ -121,7 +121,7 @@ Ne jamais commiter `.env.local`. Ne pas utiliser de clé secrète.
 
 ## 4. Migrations, schéma et historique
 
-Huit migrations sont désormais versionnées sur la branche de développement. Les cinq premières couvrent le profil, le portefeuille cloud et son renforcement comptable. Les sixième à huitième ajoutent le cache, le verrou de marché partagé et l'attente contrôlée en cas de contention ; ces cinq dernières migrations ont été appliquées uniquement sur DEV :
+Neuf migrations sont désormais versionnées sur la branche de développement. Les trois premières créent le profil et le portefeuille cloud ; les migrations 4 et 5 renforcent la validation comptable ; les migrations 6 à 8 ajoutent le cache et le verrou de marché ; la migration 9 ajoute un marqueur de suppression cloud persistant. Les migrations 4 à 9 ont été appliquées uniquement sur DEV :
 
 1. `supabase/migrations/20261128230000_profiles.sql`
    - crée `public.profiles` ;
@@ -170,6 +170,13 @@ Huit migrations sont désormais versionnées sur la branche de développement. L
    - distingue une vraie période de refroidissement Binance 418/429, qui doit être respectée sans nouvelle tentative ;
    - conserve les privilèges : la RPC reste réservée à `service_role`.
 
+9. `supabase/migrations/20261130220000_persist_portfolio_deletion_tombstones.sql` — DEV uniquement
+   - ajoute `deleted_at` à `public.user_portfolios` ;
+   - remplace la suppression physique par un marqueur cloud versionné, commun à tous les appareils du compte ;
+   - remplace le payload supprimé par un objet minimal sans journal ni position, afin de ne pas conserver l'ancienne comptabilité dans le tombstone ;
+   - fait renvoyer à `get_my_portfolio` un état `deleted` sans payload ; une sauvegarde explicite réactive la ligne via le contrôle de version ;
+   - empêche la réimportation d'une ancienne copie locale après une fermeture d'onglet, une réponse HTTP perdue ou une reconnexion depuis un autre appareil.
+
 Le script `supabase/tests/portfolio_validation.sql` couvre le journal comptable. Le script `supabase/tests/market_data_cache.sql` couvre les droits des RPC de cache, l'aller-retour cache lecture/écriture et le cycle de vie du verrou pondéré. Il vérifie des portefeuilles valides, des altérations comptables, la volatilité `STABLE`, l'inaccessibilité du schéma `private` aux rôles navigateur et la persistance RPC, puis contrôle que les portefeuilles DEV déjà présents passent le nouveau validateur.
 
 ### État du schéma observé le 29 novembre
@@ -187,15 +194,17 @@ Les trois RPC publiques restent SECURITY DEFINER de façon intentionnelle. Elles
 
 Sur DEV, la quatrième migration ajoute `private.validate_portfolio_payload(jsonb)`, une fonction interne SECURITY INVOKER, également avec `search_path` vide. Le schéma `private` n'accorde pas USAGE à `anon` ou `authenticated`, et la fonction n'accorde EXECUTE qu'à son propriétaire PostgreSQL. La RPC `save_my_portfolio`, exécutée dans son contexte SECURITY DEFINER existant, appelle ce validateur. L'interface Data API publique ne reçoit donc pas un nouvel endpoint d'écriture ou de lecture direct.
 
-Les migrations six et sept ajoutent un cache partagé et un état de réservation amont dans `private`. Les quatre RPC `market_data_cache_read`, `market_data_cache_write`, `market_data_acquire_upstream_slot` et `market_data_release_upstream_slot` sont des points d'entrée réservés à `service_role` ; `anon` et `authenticated` n'ont ni USAGE sur `private`, ni EXECUTE sur ces RPC. La fonction Edge `market-data` authentifie l'utilisateur, utilise la clé serveur uniquement côté Edge et passe par ces RPC. Le navigateur n'accède jamais directement aux tables privées.
+Les migrations six à huit ajoutent un cache partagé et un état de réservation amont dans `private`. Les quatre RPC `market_data_cache_read`, `market_data_cache_write`, `market_data_acquire_upstream_slot` et `market_data_release_upstream_slot` sont des points d'entrée réservés à `service_role` ; `anon` et `authenticated` n'ont ni USAGE sur `private`, ni EXECUTE sur ces RPC. La fonction Edge `market-data` authentifie l'utilisateur, utilise la clé serveur uniquement côté Edge et passe par ces RPC. Le navigateur n'accède jamais directement aux tables privées.
 
-Ces deux migrations et la fonction Edge `market-data` sont DEV uniquement. Production conserve ses trois migrations initiales et n'a ni ces tables, ni ces RPC, ni cette fonction Edge tant qu'une livraison distincte n'a pas été revue et approuvée.
+Ces trois migrations et la fonction Edge `market-data` sont DEV uniquement. Production conserve ses trois migrations initiales et n'a ni ces tables, ni ces RPC, ni cette fonction Edge tant qu'une livraison distincte n'a pas été revue et approuvée.
 
 Les vérifications de privilèges confirment que anon ne peut pas exécuter ces RPC et que les rôles navigateur n'ont pas de droit SQL SELECT direct sur user_portfolios. Le rôle authenticated peut appeler les RPC, ce qui explique l'avertissement Security Advisor associé aux fonctions SECURITY DEFINER.
 
+La migration 9 conserve une ligne minimale après suppression : elle ne contient plus l'ancien payload, mais son numéro de version et son horodatage empêchent un autre appareil de considérer le compte comme vierge. Le client reconnaît cet état, efface sa copie locale si possible et n'importe jamais une copie locale en présence du tombstone. Une nouvelle création explicite met à jour la ligne avec la version attendue et réinitialise `deleted_at`.
+
 ### Historique des migrations — séparation DEV / Production
 
-Les trois premières migrations restent communes aux deux projets. Les quatrième à septième sont volontairement appliquées uniquement sur DEV à ce stade :
+Les trois premières migrations restent communes aux deux projets. Les migrations 4 à 9 sont volontairement appliquées uniquement sur DEV à ce stade :
 
 | Version | Nom | atelier-atlas-dev | atelier-atlas-prod |
 |---|---|---|---|
@@ -207,18 +216,21 @@ Les trois premières migrations restent communes aux deux projets. Les quatrièm
 | 20261130173907 | shared_market_data_cache | **appliquée et testée** | **non appliquée** |
 | 20261130182138 | weighted_market_data_gate | **appliquée et testée** | **non appliquée** |
 | 20261130185629 | explain_market_data_lock_contention | **appliquée et testée** | **non appliquée** |
+| 20261130220000 | persist_portfolio_deletion_tombstones | **appliquée et testée** | **non appliquée** |
 
-Le contrôle Supabase `list_migrations` effectué le 30 novembre confirme huit versions dans DEV et trois dans Production. Cet écart est intentionnel : il permet de valider l'intégrité comptable et l'infrastructure de marché sans modifier la base Production.
+Le contrôle Supabase `list_migrations` effectué le 30 novembre confirme neuf versions dans DEV et trois dans Production. Cet écart est intentionnel : il permet de valider l'intégrité comptable, l'infrastructure de marché et la suppression cloud fiable sans modifier la base Production.
 
 La migration `20261130163811` a été exécutée sur DEV via l'outil de migration Supabase, puis `20261130165535` a corrigé sa volatilité déclarée en `STABLE`. Le script SQL `supabase/tests/portfolio_validation.sql` a ensuite été exécuté sans erreur :
 - cas valides : portefeuille vide, achat, portefeuille historique sans `feeBps` sur les transactions et vente partielle ;
 - cas invalides rejetés : cash, notionnel, frais, taux de frais, identifiants dupliqués, ordre ou dates incohérents, actif non autorisé, vente excessive, quantité et coût de position incohérents, actif supplémentaire, P&L, frais cumulés et version de schéma inconnue ;
-- test d'intégration de la RPC réelle : refus d'une sauvegarde incohérente, création valide en version 1, rejet d'une version obsolète, mise à jour valide en version 2, puis suppression du portefeuille temporaire ;
+- test d'intégration de la RPC réelle : refus d'une sauvegarde incohérente, création en version 1, rejet d'une version obsolète, mise à jour en version 2, suppression tombstone en version 3, lecture du marqueur sans payload, vérification que le payload comptable a été nettoyé, puis réactivation explicite en version 4 ;
+- répétition d'une suppression avec l'ancienne version après une réponse potentiellement perdue : le serveur confirme le tombstone existant sans l'incrémenter à nouveau ;
+- suppression d'un compte sans ligne cloud préalable : création d'un tombstone partagé en version 1, puis réactivation explicite en version 2 ;
 - vérification des données existantes DEV : 2 portefeuilles valides sur 2, 0 invalide, 9 transactions au total.
 
-Le test d'intégration utilise une clé dédiée `validation-rpc-test-20261130`, crée puis supprime son propre portefeuille au sein du bloc de test. Le contrôle SQL réalisé après exécution confirme qu'aucune ligne de test ne subsiste et que les 2 portefeuilles existants et leurs 9 transactions sont inchangés. Le script contrôle désormais aussi que la fonction est `STABLE` et que les rôles `anon` et `authenticated` n'ont ni `USAGE` sur `private` ni `EXECUTE` sur le validateur.
+Le test d'intégration utilise deux clés temporaires dédiées (`validation-rpc-test-20261130` et `empty-delete-test-20261130`) dans une transaction `BEGIN/ROLLBACK`. Le contrôle SQL après exécution confirme qu'aucune ligne de test ni tombstone de test ne subsiste, que les 2 portefeuilles existants et leurs 9 transactions sont inchangés et qu'aucun payload existant n'est invalide. Le script contrôle aussi les privilèges, la volatilité `STABLE`, l'inaccessibilité du schéma `private` aux rôles navigateur et la persistance du tombstone.
 
-Ne pas rejouer les anciennes migrations ni lancer `migration repair` pour aligner artificiellement les historiques. Ne pas appliquer les migrations quatre à sept en Production dans le cadre de cette branche. Toute livraison Production fera l'objet d'une décision distincte, après revue du diff, validation fonctionnelle sur Preview DEV et contrôle des prérequis.
+Ne pas rejouer les anciennes migrations ni lancer `migration repair` pour aligner artificiellement les historiques. Ne pas appliquer les migrations 4 à 9 en Production dans le cadre de cette branche. Toute livraison Production fera l'objet d'une décision distincte, après revue du diff, validation fonctionnelle sur Preview DEV et contrôle des prérequis.
 
 ### Déclencheur technique RLS
 
@@ -339,8 +351,9 @@ Ces alertes ne constituent pas une autorisation à assouplir RLS ou les privilè
 - `supabase/migrations/20261130173907_shared_market_data_cache.sql` (DEV uniquement à ce stade)
 - `supabase/migrations/20261130182138_weighted_market_data_gate.sql` (DEV uniquement à ce stade)
 - `supabase/migrations/20261130185629_explain_market_data_lock_contention.sql` (DEV uniquement à ce stade)
+- `supabase/migrations/20261130220000_persist_portfolio_deletion_tombstones.sql` (DEV uniquement à ce stade)
 - `supabase/functions/market-data/index.ts` (Edge Function DEV uniquement)
-- `supabase/tests/portfolio_validation.sql`
+- `supabase/tests/portfolio_validation.sql` (validation comptable, tombstone, suppression idempotente et réactivation)
 - `supabase/tests/market_data_cache.sql`
 - `atelier/CLOUD-PORTFOLIO-MIGRATION.md`
 - [Supabase — Event Triggers](https://supabase.com/docs/guides/database/postgres/event-triggers)
