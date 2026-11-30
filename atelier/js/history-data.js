@@ -25,7 +25,7 @@
           if(!Array.isArray(row)||row.length!==2)continue;
           const timestamp=Number(row[0]);
           const price=String(row[1]);
-          if(!Number.isSafeInteger(timestamp)||timestamp<=0||timestamp>now-1||!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)continue;
+          if(!Number.isSafeInteger(timestamp)||timestamp<=0||timestamp>now-1||!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||!Number.isFinite(Number(price))||Number(price)<=0)continue;
           byTime.set(timestamp,[timestamp,price]);
         }
         const clean=[...byTime.values()].sort((a,b)=>a[0]-b[0]).slice(-MAX_DAYS);
@@ -84,7 +84,7 @@
     const rows=Array.isArray(rawRows)?rawRows
       .filter(row=>Array.isArray(row)&&row.length===2)
       .map(row=>[Number(row[0]),String(row[1])])
-      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^[0-9]+(?:[.][0-9]{1,8})?$/.test(row[1])&&Number(row[1])>0):[];
+      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^[0-9]+(?:[.][0-9]{1,8})?$/.test(row[1])&&Number.isFinite(Number(row[1]))&&Number(row[1])>0):[];
     const itemErrors=Array.isArray(data.errors)?data.errors.filter(item=>item&&item.symbol===asset.symbol):[];
     return {
       rows,
@@ -140,7 +140,7 @@
     let rateLimitDetected=false;
     for(const symbol of symbols) {
       const asset=assetBySymbol[symbol];
-      const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isFinite(Number(row[0]))&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))):[];
+      const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isFinite(Number(row[0]))&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))&&Number.isFinite(Number(row[1]))&&Number(row[1])>0):[];
       let merged=existing.filter(row=>Number(row[0])>=rangeStart&&Number(row[0])<=now-1);
       const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
       const startTime=lastClose?lastClose+1:rangeStart;
