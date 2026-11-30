@@ -50,6 +50,23 @@ Preview de validation de la PR #12 après synchronisation avec `main` (commit `f
 
 Il s'agit de l'URL d'un déploiement Preview précis, pas d'un alias stable à réutiliser automatiquement pour de futures branches. Si une URL d'authentification change, sa nouvelle URL doit être ajoutée aux Redirect URLs du projet Supabase DEV après vérification.
 
+### Preview — branche `feat/market-data-edge-cache`
+
+Les trois variables Preview sont présentes et limitées à cette branche :
+- `ATLAS_SUPABASE_URL` → `atelier-atlas-dev` ;
+- `ATLAS_SUPABASE_PUBLISHABLE_KEY` → clé Publishable DEV ;
+- `ATLAS_SUPABASE_ENV` → `development`.
+
+Déploiement Preview précis (commit `d022267430114284c53ebf3e71241f4e44e75696`, état READY) :
+
+`https://atlas-crypto-pq7x6e7zc-jeanbaptistelapoutre-6483.vercel.app/atelier/`
+
+Alias de branche attribué par Vercel :
+
+`https://atlas-crypto-git-feat-market-d-f2ff85-jeanbaptistelapoutre-6483.vercel.app/atelier/`
+
+Le contrôle HTTP de `/api/atelier-config` sur ce déploiement a répondu 200, avec uniquement `url` et `publishableKey`, et l'URL correspond exactement au projet Supabase DEV. La page `/atelier/` répond 200 et contient le formulaire d'authentification. La connexion et l'invocation authentifiée de l'Edge Function restent à tester manuellement sur cette Preview.
+
 ### Production — projet actif et déployé
 
 Le projet Supabase `atelier-atlas-prod` a été créé dans l'organisation `atelier-atlas`, en région Paris (`eu-west-3`). Son état a été vérifié : `ACTIVE_HEALTHY`.
@@ -218,7 +235,7 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 - PR #12 : graphique de performance et maturité des données, fusionnée le 30 novembre 2026 par squash dans le commit `51307d0d1005e5fb7bfe2d25949d06bb1140268c`.
 - PR #16 : validation comptable serveur, fusionnée le 30 novembre dans `44b232d3b7e2baa51bcdf167d7ecebcd22056a09`. Le validateur comptable est livré sur DEV uniquement ; Production conserve sa fonction de sauvegarde précédente.
 - Branche `feat/market-data-edge-cache` : développement du proxy/cache serveur de marché. Elle est à jour sur le HEAD Production initial `44b232d3b7e2baa51bcdf167d7ecebcd22056a09`, sans retard sur `main`.
-- Supabase DEV : Edge Function `market-data`, version 2, état ACTIVE, `verify_jwt=true`. Elle n'a pas été déployée en Production. Son invocation authentifiée en navigateur reste à valider sur la Preview de cette branche.
+- Supabase DEV : Edge Function `market-data`, version 3, état ACTIVE, `verify_jwt=true`. La version 3 correspond au source `supabase/functions/market-data/index.ts` avec verrou pondéré (tickers 2 000 ms, historique 500 ms). Elle n'a pas été déployée en Production. Son invocation authentifiée en navigateur reste à valider sur la Preview de cette branche.
 - Migrations DEV/Production : DEV possède sept migrations ; Production conserve trois migrations. Les migrations `20261130173907` et `20261130182138` sont appliquées et testées uniquement sur DEV.
 - GitHub Actions, exécution #100 sur le commit `9fc019e340af7880abe6fd6e8017bc5e5cf9d424` : succès ; tests JavaScript, syntaxe, `deno check` de l'Edge Function et `git diff --check` validés.
 - Tests SQL `supabase/tests/market_data_cache.sql` : succès dans une transaction annulée ; aucune ligne de cache ne subsiste. Les rôles `anon` et `authenticated` n'ont pas accès aux RPC serveur ; `service_role` possède les droits nécessaires.
