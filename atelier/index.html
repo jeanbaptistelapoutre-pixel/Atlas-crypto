@@ -240,7 +240,7 @@
               <div class="panel-heading"><div><span class="panel-kicker">SUIVI DES PERFORMANCES</span><h3>Historique & track record</h3></div><span class="coming-label" id="history-status-label">CLÔTURES JOURNALIÈRES</span></div>
               <div class="performance-panel" id="performance-panel" hidden>
                 <div class="performance-stats">
-                  <div><span>PERFORMANCE PORTEFEUILLE</span><strong id="history-return">—</strong><small id="history-range-label">Depuis la création</small></div>
+                  <div><span>PERFORMANCE HISTORIQUE</span><strong id="history-return">—</strong><small id="history-range-label">Clôtures journalières UTC · hors dernier instantané Spot</small></div>
                   <div><span>DRAWDOWN MAXIMAL</span><strong id="history-drawdown">—</strong><small id="history-drawdown-label">Sur la période affichée</small></div>
                   <div><span>CLÔTURES COMPLÈTES</span><strong id="history-points">—</strong><small>Valorisations journalières</small></div>
                   <div data-benchmark-stat="btc" hidden><span>BENCHMARK BTC</span><strong id="benchmark-btc-return">—</strong><small id="benchmark-btc-return-detail">Achat-conservation fictif</small></div>
@@ -280,7 +280,7 @@
                   <svg id="performance-chart" viewBox="0 0 1000 310" role="group" tabindex="0" aria-label="Graphique interactif de la valeur du portefeuille. Utilisez les flèches gauche et droite pour parcourir les clôtures journalières."></svg>
                   <div class="performance-chart-tooltip" id="performance-chart-tooltip" role="status" aria-live="polite" hidden></div>
                 </div>
-                <p class="chart-interaction-hint">Survolez la courbe pour voir une date et sa valorisation. Sur téléphone, appuyez ou faites glisser le doigt sur le graphique. Vous pouvez aussi utiliser les flèches du clavier.</p>
+                <p class="chart-interaction-hint">Survolez la courbe pour voir une date et sa valorisation. Le trait en pointillés relie la dernière clôture UTC au dernier instantané Spot reçu. Sur téléphone, appuyez ou faites glisser le doigt sur le graphique. Vous pouvez aussi utiliser les flèches du clavier.</p>
                 <p class="history-status" id="history-status" role="status" aria-live="polite">Préparation de l’historique…</p>
               </div>
               <div class="track-placeholder" id="history-empty">
