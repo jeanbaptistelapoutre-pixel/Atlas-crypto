@@ -215,6 +215,20 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       "number of requests served from the cache after waiting",
     );
 
+    const forcedTicker = await handleRequest(new Request(
+      "https://atlas-unit-test.supabase.co/functions/v1/market-data",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ action: "ticker", force: true }),
+      },
+    ));
+    const forcedTickerBody = await forcedTicker.json() as Record<string, unknown>;
+    assertEquals(forcedTicker.status, 200, "forced ticker refresh status");
+    assertEquals(upstreamTickerCalls, 2, "forced ticker refresh must call upstream when the cache did not change");
+    assertEquals(forcedTickerBody.cacheStatus, "refreshed", "forced ticker refresh cache status");
+
+
     // The same cache double-check must deduplicate concurrent daily-history refreshes.
     let historyCacheRecord: Record<string, unknown> | null = null;
     let historyLeaseHeld = false;
