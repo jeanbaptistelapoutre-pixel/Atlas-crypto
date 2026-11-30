@@ -563,6 +563,31 @@ test('treats a non-finite Spot reference as an incomplete valuation instead of c
   assert.equal(valuation.positions[0].missingPrice,true);
 });
 
+
+test('rejects intraday timestamps from daily portfolio and benchmark performance',()=>{
+  const engine=loadEngine();
+  const day=86400000;
+  const currentDay=Math.floor(Date.now()/day)*day;
+  const firstClose=currentDay-day-1;
+  const secondClose=currentDay-1;
+  const intraday=firstClose-30*60*1000;
+  let portfolio=engine.createPortfolio('10000');
+  portfolio.createdAt=new Date(firstClose-2*day).toISOString();
+  portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','1000','10000')).portfolio;
+  portfolio.transactions[0].timestamp=new Date(firstClose-60*60*1000).toISOString();
+
+  const history=engine.buildDailyPerformance(portfolio,{
+    BTC:[[intraday,'10000'],[firstClose,'10000'],[secondClose,'11000']]
+  },Date.parse(portfolio.createdAt));
+  const dailyTimestamps=history.filter(point=>point.kind==='daily-close').map(point=>point.timestamp);
+  assert.deepEqual(dailyTimestamps,[firstClose,secondClose]);
+
+  const benchmark=engine.buildBenchmarkPerformance(history,{
+    BTC:[[intraday,'10000'],[firstClose,'10000'],[secondClose,'11000']]
+  },portfolio.initialCapitalMicro,'BTC');
+  assert.deepEqual(Array.from(benchmark.points,point=>point.timestamp),[firstClose,secondClose]);
+});
+
 test('excludes non-finite numeric prices from daily and benchmark history',()=>{
   const engine=loadEngine();
   const firstClose=Date.UTC(2026,10,27,23,59,59,999);
