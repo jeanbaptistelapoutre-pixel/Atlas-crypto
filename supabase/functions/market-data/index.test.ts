@@ -26,7 +26,7 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
   Deno.env.set("SUPABASE_SECRET_KEYS", JSON.stringify({ default: "sb_secret_unit_test" }));
 
   try {
-    const { handleRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, parseHistoryRequest, oldestVerifiedTimestamp, validCacheMetadata } =
+    const { handleRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, parseHistoryRequest, oldestVerifiedTimestamp, validCacheMetadata, historyCacheNeedsBackfill, historyCacheNeedsLatestClose, historyCacheTtlSeconds } =
       await import("./index.ts");
 
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -557,4 +557,27 @@ Deno.test("streamed body reader enforces the byte limit without buffering an ove
   }), 32_768);
   assertEquals(large.tooLarge, true, "large body rejected");
   assertEquals(large.text, "", "oversized body is not returned");
+});
+
+Deno.test("daily history cache detects a missing first close, an interior gap and a missing latest close", async () => {
+  const {
+    historyCacheNeedsBackfill,
+    historyCacheNeedsLatestClose,
+    historyCacheTtlSeconds,
+  } = await import("./index.ts");
+  const now = Date.UTC(2026, 10, 30, 12, 0, 0);
+  const day = 86_400_000;
+  const rangeStart = Date.UTC(2026, 10, 27, 0, 0, 0);
+  const close0 = rangeStart + day - 1;
+  const close1 = close0 + day;
+  const latestClose = Math.floor(now / day) * day - 1;
+
+  assertEquals(historyCacheNeedsBackfill([[close0, "60000"], [close1, "61000"]], rangeStart), false, "complete historical prefix");
+  assertEquals(historyCacheNeedsBackfill([[close1, "61000"]], rangeStart), true, "one-day missing historical prefix");
+  assertEquals(historyCacheNeedsBackfill([[close0, "60000"], [close0 + 2 * day, "62000"]], rangeStart), true, "interior daily gap");
+  assertEquals(historyCacheNeedsLatestClose([[latestClose, "62000"]], rangeStart, now), false, "latest daily close exists");
+  assertEquals(historyCacheNeedsLatestClose([[latestClose - day, "61000"]], rangeStart, now), true, "latest daily close missing");
+  assertEquals(historyCacheTtlSeconds([[latestClose, "62000"]], now), 21_600, "full history cache TTL");
+  assertEquals(historyCacheTtlSeconds([[latestClose - day, "61000"]], now), 300, "incomplete history cache TTL");
+  assertEquals(historyCacheTtlSeconds([], now), 300, "empty history cache TTL");
 });
