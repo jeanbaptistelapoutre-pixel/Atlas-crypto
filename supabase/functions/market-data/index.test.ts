@@ -577,9 +577,9 @@ Deno.test("daily history cache detects a missing first close, an interior gap an
   assertEquals(historyCacheNeedsBackfill([[close0, "60000"], [close0 + 2 * day, "62000"]], rangeStart), true, "interior daily gap");
   assertEquals(historyCacheNeedsLatestClose([[latestClose, "62000"]], rangeStart, now), false, "latest daily close exists");
   assertEquals(historyCacheNeedsLatestClose([[latestClose - day, "61000"]], rangeStart, now), true, "latest daily close missing");
-  assertEquals(historyCacheTtlSeconds([[latestClose, "62000"]], rangeStart, now), 300, "near-close history cache refresh window");
+  assertEquals(historyCacheTtlSeconds([[latestClose, "62000"]], rangeStart, now), 21_600, "full history cache TTL before next close");
   assertEquals(historyCacheTtlSeconds([[latestClose, "62000"]], rangeStart, now - 60 * 60 * 1000), 21_600, "full history cache TTL");
   assertEquals(historyCacheTtlSeconds([[latestClose - day, "61000"]], rangeStart, now), 300, "incomplete latest close cache TTL");
   assertEquals(historyCacheTtlSeconds([], rangeStart, now), 300, "empty old history cache TTL");
-  assertEquals(historyCacheTtlSeconds([], now, now), 300, "empty same-day history cache TTL");
+  assertEquals(historyCacheTtlSeconds([], now, now), 21_600, "empty same-day range does not await a close that predates portfolio creation");
 });
