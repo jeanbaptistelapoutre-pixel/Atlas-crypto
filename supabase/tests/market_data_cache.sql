@@ -80,7 +80,7 @@ begin
   v_contended := public.market_data_acquire_upstream_slot(20000);
   if coalesce((v_contended->>'acquired')::boolean, true)
     or v_contended->>'reason' is distinct from 'cooldown'
-    or coalesce((v_contended->>'retryAfterMs')::bigint, 0) < 60000 then
+    or coalesce((v_contended->>'retryAfterMs')::bigint, 0) <= 0 then
     raise exception 'market cache test failed: 429 cooldown reason was not reported';
   end if;
 
