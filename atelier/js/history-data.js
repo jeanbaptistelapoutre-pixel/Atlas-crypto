@@ -19,31 +19,6 @@
     return Number.isFinite(date)?Math.max(0,date-Date.now()):null;
   }
 
-  async function request(url) {
-    const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);
-    try {
-      const response=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',signal:controller.signal,headers:{'Accept':'application/json'}});
-      if(!response.ok) {
-        const message=response.status===429
-          ?'La source historique limite temporairement les requêtes.'
-          :response.status===418
-            ?'Binance a temporairement bloqué les requêtes historiques depuis cette adresse IP.'
-            :'La source historique a répondu avec une erreur ('+response.status+').';
-        const error=new Error(message);
-        error.status=response.status;
-        if(response.status===418||response.status===429)error.retryAfterMs=readRetryAfterMs(response);
-        throw error;
-      }
-      const payload=await response.json();
-      if(!Array.isArray(payload))throw new Error('Format de données historiques inattendu.');
-      return payload;
-    } catch(error) {
-      if(error.name==='AbortError')throw new Error('Le téléchargement de l’historique a dépassé le délai autorisé.');
-      throw error;
-    } finally {clearTimeout(timeout);}
-  }
-
   function emptyCache(portfolio) {
     return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,checkedWithErrors:false,lastSuccessAt:null,retryAfterAt:null,rateLimitCount:0,lastErrors:[],candles:{}};
   }
@@ -92,11 +67,50 @@
   }
 
   async function fetchAssetHistory(asset,startTime,now) {
-    const url=BASE+'/klines?symbol='+encodeURIComponent(asset.pair)+'&interval=1d&startTime='+Math.floor(startTime)+'&endTime='+Math.floor(now)+'&limit='+MAX_DAYS;
-    const rows=await request(url);
-    return rows.filter(row=>Array.isArray(row)&&row.length>=7)
-      .map(row=>[Number(row[6]),String(row[4])])
-      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(row[1])&&Number(row[1])>0);
+    const client=window.AtlasSupabaseClient;
+    if(!client?.functions||typeof client.functions.invoke!=='function') {
+      throw new Error('La session Atelier n’est pas prête pour récupérer l’historique de marché.');
+    }
+    const {data,error}=await client.functions.invoke('market-data',{
+      body:{
+        action:'history',
+        symbols:[asset.symbol],
+        startTimeBySymbol:{[asset.symbol]:Math.max(0,Math.floor(startTime))},
+        force:true
+      }
+    });
+    if(error) {
+      let payload=null;
+      try { if(error.context&&typeof error.context.json==='function')payload=await error.context.json(); } catch {}
+      const wrapped=new Error(typeof payload?.message==='string'?payload.message:
+        'Le service centralisé ne peut pas récupérer l’historique de marché.');
+      const status=Number(error.context?.status||payload?.status);
+      if(Number.isInteger(status))wrapped.status=status;
+      const retry=Number(payload?.retryAfterMs);
+      if(Number.isFinite(retry)&&retry>=0)wrapped.retryAfterMs=retry;
+      throw wrapped;
+    }
+    if(!data||typeof data!=='object'||!data.candlesBySymbol||typeof data.candlesBySymbol!=='object') {
+      throw new Error('Réponse historique invalide du service centralisé.');
+    }
+    const rawRows=data.candlesBySymbol[asset.symbol];
+    const rows=Array.isArray(rawRows)?rawRows
+      .filter(row=>Array.isArray(row)&&row.length===2)
+      .map(row=>[Number(row[0]),String(row[1])])
+      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^[0-9]+(?:[.][0-9]{1,8})?$/.test(row[1])&&Number(row[1])>0):[];
+    const itemErrors=Array.isArray(data.errors)?data.errors.filter(item=>item&&item.symbol===asset.symbol):[];
+    return {
+      rows,
+      errors:itemErrors.map(item=>({
+        symbol:asset.symbol,
+        message:typeof item.message==='string'?item.message:'Échec de récupération de l’historique.',
+        status:Number.isInteger(item.status)?item.status:null,
+        retryAfterMs:Number.isFinite(item.retryAfterMs)?item.retryAfterMs:null
+      })),
+      source:data.sources?.[asset.symbol]||'unknown',
+      updatedAt:typeof data.updatedAt==='string'?data.updatedAt:null,
+      checkedAt:typeof data.checkedAt==='string'?data.checkedAt:null
+    };
   }
 
   async function getDailyHistory(portfolio,{force=false}={}) {
@@ -144,11 +158,16 @@
       if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
         attemptedRefresh=true;
         try {
-          const fresh=await fetchAssetHistory(asset,startTime,now);
+          const response=await fetchAssetHistory(asset,startTime,now);
           const byTime=new Map(merged.map(row=>[Number(row[0]),row]));
-          fresh.forEach(row=>byTime.set(Number(row[0]),row));
-          merged=[...byTime.values()].sort((a,b)=>Number(a[0])-Number(b[0])).slice(-MAX_DAYS);
-          if(fresh.length)cache.lastSuccessAt=new Date().toISOString();
+          response.rows.forEach(row=>byTime.set(Number(row[0]),row));
+          merged=[...byTime.values()].sort((a,b)=>a[0]-b[0]).slice(-MAX_DAYS);
+          if(response.errors.length) {
+            errors.push(...response.errors);
+            if(response.errors.some(item=>item.status===418||item.status===429))rateLimitDetected=true;
+          } else if(response.rows.length) {
+            cache.lastSuccessAt=response.updatedAt||new Date().toISOString();
+          }
         } catch(error) {
           errors.push({symbol,message:error.message,status:Number.isInteger(error.status)?error.status:null,retryAfterMs:Number.isFinite(error.retryAfterMs)?error.retryAfterMs:null});
           if(error.status===418||error.status===429)rateLimitDetected=true;
