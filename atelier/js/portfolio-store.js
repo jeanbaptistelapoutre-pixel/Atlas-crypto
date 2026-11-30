@@ -14,8 +14,9 @@
     try {
       const scopedValue=localStorage.getItem(scopedKey);
       const scopedWasDeleted=localStorage.getItem(scopedKey+DELETED_SUFFIX)==='1';
+      const legacyWasDeleted=localStorage.getItem(LEGACY_KEY+DELETED_SUFFIX)==='1';
       const legacyValue=localStorage.getItem(LEGACY_KEY);
-      if(!scopedWasDeleted&&scopedValue===null&&legacyValue!==null) {
+      if(!scopedWasDeleted&&!legacyWasDeleted&&scopedValue===null&&legacyValue!==null) {
         localStorage.setItem(scopedKey,legacyValue);
         localStorage.removeItem(LEGACY_KEY);
       }
