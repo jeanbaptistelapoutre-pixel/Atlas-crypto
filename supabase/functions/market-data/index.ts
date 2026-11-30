@@ -259,6 +259,24 @@ function oldestVerifiedTimestamp(current: string | null, candidate: string | nul
   return current;
 }
 
+function historyCacheNeedsBackfill(rows: Array<[number, string]>, requestedStart: number): boolean {
+  if (!rows.length) return false;
+  const firstExpectedClose = Math.floor(requestedStart / DAY_MS) * DAY_MS + DAY_MS - 1;
+  if (rows[0][0] > firstExpectedClose) return true;
+  return rows.some((row, index) => index > 0 && row[0] - rows[index - 1][0] > DAY_MS + 60_000);
+}
+
+function historyCacheNeedsLatestClose(rows: Array<[number, string]>, createdAt: number, now = Date.now()): boolean {
+  const latestExpectedClose = Math.floor(now / DAY_MS) * DAY_MS - 1;
+  return createdAt <= latestExpectedClose &&
+    (!rows.length || rows[rows.length - 1][0] < latestExpectedClose);
+}
+
+function historyCacheTtlSeconds(rows: Array<[number, string]>, now = Date.now()): number {
+  const latestExpectedClose = Math.floor(now / DAY_MS) * DAY_MS - 1;
+  return rows.length && rows[rows.length - 1][0] >= latestExpectedClose ? 21_600 : 300;
+}
+
 function cacheFresh(entry: CacheEntry | null, now = Date.now()): boolean {
   return !!entry && Date.parse(entry.expiresAt) > now;
 }
@@ -582,8 +600,7 @@ async function getHistory(
     let entry: CacheEntry | null = await readCache(cacheKey);
     let rows = cachePayloadRows(entry);
     const now = Date.now();
-    const startDayClose = Math.floor(requestedStart / DAY_MS) * DAY_MS + DAY_MS - 1;
-    const needsBackfill = rows.length > 0 && rows[0][0] > startDayClose + DAY_MS;
+    const needsBackfill = historyCacheNeedsBackfill(rows, requestedStart);
     const emptyRangeIsRecent = rows.length === 0 && now - requestedStart < DAY_MS;
 
     if (!force && cacheFresh(entry) && !needsBackfill && (rows.length > 0 || emptyRangeIsRecent)) {
@@ -605,14 +622,13 @@ async function getHistory(
           .filter((row) => row[0] >= Date.now() - MAX_DAYS * DAY_MS && row[0] <= Date.now() - 1)
           .sort((a, b) => a[0] - b[0])
           .slice(-MAX_DAYS);
-        await writeCache(cacheKey, mergedRows, 21_600, 2_592_000);
+        await writeCache(cacheKey, mergedRows, historyCacheTtlSeconds(mergedRows), 2_592_000);
         const refreshedEntry = await readCache(cacheKey);
         return { rows: mergedRows, fetchedAt: refreshedEntry?.fetchedAt ?? new Date().toISOString() };
       }, 500, async () => {
         const latest = await readCache(cacheKey);
         const latestRows = cachePayloadRows(latest);
-        const latestBackfill = latestRows.length > 0 &&
-          latestRows[0][0] > startDayClose + DAY_MS;
+        const latestBackfill = historyCacheNeedsBackfill(latestRows, requestedStart);
         const latestEmptyRangeIsRecent = latestRows.length === 0 && Date.now() - requestedStart < DAY_MS;
         const latestFetchedAt = latest?.fetchedAt ?? "";
         const originalFetchedAt = entry?.fetchedAt ?? "";
@@ -773,4 +789,4 @@ if (import.meta.main) {
   Deno.serve(handleRequest);
 }
 
-export { handleRequest, parseHistoryRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, oldestVerifiedTimestamp, validCacheMetadata, readBodyLimited };
+export { handleRequest, parseHistoryRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, oldestVerifiedTimestamp, validCacheMetadata, readBodyLimited, historyCacheNeedsBackfill, historyCacheNeedsLatestClose, historyCacheTtlSeconds };
