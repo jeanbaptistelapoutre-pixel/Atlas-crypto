@@ -651,4 +651,8 @@ async function handleRequest(req: Request): Promise<Response> {
   return jsonResponse({ error: "unsupported_action" }, 400, headers);
 }
 
-Deno.serve(handleRequest);
+if (import.meta.main) {
+  Deno.serve(handleRequest);
+}
+
+export { handleRequest, parseHistoryRequest, validateCachedTickers, cachePayloadRows };
