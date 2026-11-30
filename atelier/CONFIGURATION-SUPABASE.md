@@ -152,12 +152,13 @@ Les trois premières migrations restent communes aux deux projets. La quatrième
 
 Le contrôle Supabase `list_migrations` effectué le 30 novembre confirme quatre versions dans DEV et trois dans Production. Cet écart est intentionnel : il permet de valider la nouvelle intégrité comptable sans modifier la base Production.
 
-La migration `20261130163811` a été exécutée sur DEV via l'outil de migration Supabase. Son script SQL de tests `supabase/tests/portfolio_validation.sql` a ensuite été exécuté sans erreur :
+La migration `20261130163811` a été exécutée sur DEV via l'outil de migration Supabase. Le script SQL `supabase/tests/portfolio_validation.sql` a ensuite été exécuté sans erreur :
 - cas valides : portefeuille vide, achat, portefeuille historique sans `feeBps` sur les transactions et vente partielle ;
 - cas invalides rejetés : cash, notionnel, frais, taux de frais, identifiants dupliqués, ordre ou dates incohérents, actif non autorisé, vente excessive, quantité et coût de position incohérents, actif supplémentaire, P&L, frais cumulés et version de schéma inconnue ;
+- test d'intégration de la RPC réelle : refus d'une sauvegarde incohérente, création valide en version 1, rejet d'une version obsolète, mise à jour valide en version 2, puis suppression du portefeuille temporaire ;
 - vérification des données existantes DEV : 2 portefeuilles valides sur 2, 0 invalide, 9 transactions au total.
 
-Aucune ligne de portefeuille existante n'a été modifiée par les tests. Les droits RPC et les droits RLS/directs ont été contrôlés après migration. Le validateur interne est inaccessible aux rôles `anon` et `authenticated`.
+Le test d'intégration utilise une clé dédiée `validation-rpc-test-20261130`, crée puis supprime son propre portefeuille au sein du bloc de test. Le contrôle SQL réalisé après exécution confirme qu'aucune ligne de test ne subsiste et que les 2 portefeuilles existants et leurs 9 transactions sont inchangés. Les droits RPC et les droits RLS/directs ont été contrôlés après migration. Le validateur interne est inaccessible aux rôles `anon` et `authenticated`.
 
 Ne pas rejouer les trois anciennes migrations ni lancer `migration repair` pour aligner artificiellement les historiques. Ne pas appliquer la quatrième migration en Production dans le cadre de cette PR. Toute livraison Production fera l'objet d'une décision distincte, après revue du diff, validation fonctionnelle sur Preview DEV et contrôle des prérequis.
 
