@@ -1147,6 +1147,23 @@
     historyComparisons[symbol]=!historyComparisons[symbol];
     renderPerformancePanel();
   }));
+  const allocationList=$('#allocation-list');
+  const allocationDonut=$('#allocation-donut');
+  [allocationList,allocationDonut].forEach(root=>{
+    root.addEventListener('pointerover',handleAllocationPointerOver);
+    root.addEventListener('pointerout',handleAllocationPointerOut);
+    root.addEventListener('focusin',handleAllocationFocusIn);
+    root.addEventListener('focusout',handleAllocationFocusOut);
+    root.addEventListener('click',handleAllocationClick);
+  });
+  allocationDonut.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'&&event.key!==' ')return;
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node)return;
+    event.preventDefault();
+    handleAllocationClick(event);
+  });
+
   const historyChartSvg=$('#performance-chart');
   historyChartSvg.addEventListener('pointermove',event=>{
     if(event.pointerType==='touch'||event.pointerType==='pen') {
