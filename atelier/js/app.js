@@ -359,6 +359,7 @@
     const svg=$('#performance-chart');
     const chartState=$('#history-chart-state');
     const chartWrap=$('.performance-chart-wrap');
+    historyChartInteraction=null;historyChartPinned=false;historyChartPointerActive=false;clearHistoryChartSelection();
     const visible=visibleHistoryPoints();
     const visibleDaily=visible.filter(point=>point.kind==='daily-close');
     const maturity=$('#history-maturity');
@@ -378,8 +379,8 @@
       maturityTrack.setAttribute('aria-valuetext',visibleDaily.length+' clôture(s) complète(s) sur la période sélectionnée');
       maturityBar.style.width=(maturityValue/2*100)+'%';
       maturityDetail.textContent=hasTwoDailyCloses
-        ?'Le rendement et le drawdown Atlas peuvent être calculés sur les clôtures disponibles. Les benchmarks BTC et ETH nécessitent aussi au moins deux dates UTC communes avec leurs cours respectifs.'
-        :'Une deuxième clôture journalière complète est nécessaire pour calculer un rendement et un drawdown sur cette période. Les benchmarks demandent également deux clôtures communes avec BTC et ETH.';
+        ?'Le rendement et le drawdown Atlas sont calculés sur les clôtures disponibles. Les comparaisons BTC et ETH sont facultatives et ne s’affichent que lorsqu’au moins deux dates UTC communes sont disponibles.'
+        :'Une deuxième clôture journalière complète est nécessaire pour calculer le rendement et le drawdown Atlas. Les comparaisons restent facultatives.';
     }
     const visibleBtc=visibleBenchmarkPoints(historyBenchmarks.BTC?.points||[]);
     const visibleEth=visibleBenchmarkPoints(historyBenchmarks.ETH?.points||[]);
@@ -993,8 +994,9 @@
     if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
     if(!historyChartInteraction?.portfolioPoints?.length)return;
     event.preventDefault();historyChartPinned=true;
-    const next=historyChartSelectedIndex<0?0:historyChartSelectedIndex+(event.key==='ArrowRight'?1:-1);
-    renderHistoryChartSelection(Math.max(0,Math.min(historyChartInteraction.portfolioPoints.length-1,next)));
+    const lastIndex=historyChartInteraction.portfolioPoints.length-1;
+    const next=historyChartSelectedIndex<0?(event.key==='ArrowRight'?0:lastIndex):historyChartSelectedIndex+(event.key==='ArrowRight'?1:-1);
+    renderHistoryChartSelection(Math.max(0,Math.min(lastIndex,next)));
   });
   document.addEventListener('pointerdown',event=>{
     if(event.pointerType==='touch'&&!historyChartSvg.contains(event.target)) {
