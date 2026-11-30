@@ -423,7 +423,7 @@
     if(!valuation||valuation.complete!==true||valuation.totalValueMicro===null||valuation.totalValueMicro===undefined)return null;
     const value=String(valuation.totalValueMicro);
     if(!/^\d+$/.test(value)||BigInt(value)<=0n)return null;
-    if(!Number.isSafeInteger(time)||time<=0)return null;
+    if(!Number.isSafeInteger(time)||time<=0||time>Date.now())return null;
     return {
       timestamp:time,
       valueMicro:value,
@@ -435,7 +435,7 @@
 
   function buildCurrentBenchmarkPoint(initialCapitalMicro, basePrice, spotPrice, timestamp, {stale=false}={}) {
     const time=typeof timestamp==='string'?Date.parse(timestamp):Number(timestamp);
-    if(!Number.isSafeInteger(time)||time<=0)return null;
+    if(!Number.isSafeInteger(time)||time<=0||time>Date.now())return null;
     try {
       const capital=BigInt(initialCapitalMicro);
       const base=parseUnits(String(basePrice),8);
