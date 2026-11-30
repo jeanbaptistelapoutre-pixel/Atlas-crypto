@@ -354,7 +354,6 @@
     if(!['BTC','ETH'].includes(symbol))throw new Error('Benchmark non pris en charge.');
     const capital=BigInt(initialCapitalMicro);
     if(capital<=0n)throw new Error('Le capital de référence doit être positif.');
-    const peerSymbol=symbol==='BTC'?'ETH':'BTC';
     const buildPriceMap=candles=>{
       const map=new Map();
       for(const candle of candles||[]) {
@@ -366,12 +365,13 @@
       return map;
     };
     const priceMap=buildPriceMap(candlesBySymbol?.[symbol]);
-    const peerPriceMap=buildPriceMap(candlesBySymbol?.[peerSymbol]);
+    // Each optional benchmark is independent. A missing ETH close must not
+    // erase an otherwise valid BTC observation (or the reverse).
     const dailyPoints=portfolioPoints
       .filter(point=>point&&point.kind==='daily-close'&&Number.isFinite(point.timestamp))
       .slice()
       .sort((a,b)=>a.timestamp-b.timestamp)
-      .filter(point=>priceMap.has(point.timestamp)&&peerPriceMap.has(point.timestamp));
+      .filter(point=>priceMap.has(point.timestamp));
     const first=dailyPoints[0];
     if(!first)return {symbol,baseTimestamp:null,basePrice:null,points:[]};
     const basePrice=parseUnits(priceMap.get(first.timestamp),8);
