@@ -102,7 +102,7 @@ test('sanitizes the history cache: sorts closes, deduplicates timestamps and rej
     version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now,
     checkedWithErrors:false,lastSuccessAt:new Date(now-1000).toISOString(),
     candles:{
-      BTC:[[close2,'61000'],[close0,'0.12345678'],[close1,'60000'],[close2,'62000'],[now+DAY,'63000'],[now-5000,'0'],[now-4000,'0.000000001']],
+      BTC:[[close2,'61000'],[close0,'0.12345678'],[close1,'60000'],[close2,'62000'],[now+DAY,'63000'],[now-5000,'0'],[now-4000,'0.000000001'],[now-3000,'9'.repeat(400)]],
       ETH:[[close1,'3000']]
     }
   };
