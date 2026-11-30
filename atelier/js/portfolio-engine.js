@@ -3,7 +3,12 @@
   const MONEY_SCALE = 1000000n;
   const ASSET_SCALE = 100000000n;
   const PRICE_SCALE = 100000000n;
+  const DAY_MS = 86400000;
   const pow10 = (digits) => 10n ** BigInt(digits);
+
+  function isUtcDailyCloseTimestamp(timestamp) {
+    return Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp % DAY_MS === DAY_MS - 1;
+  }
 
   function parseUnits(value, scaleDigits, {allowZero=false}={}) {
     const text = String(value ?? '').trim().replace(',', '.');
@@ -282,7 +287,7 @@
       for(const candle of candles||[]) {
         const closeTime=Number(candle[0]);
         const closePrice=String(candle[1]);
-        if(Number.isSafeInteger(closeTime)&&closeTime>0&&/^\d+(?:[.]\d{1,8})?$/.test(closePrice)&&Number.isFinite(Number(closePrice))&&Number(closePrice)>0&&parseUnits(closePrice,8,{allowZero:true})>0n) {
+        if(isUtcDailyCloseTimestamp(closeTime)&&/^\d+(?:[.]\d{1,8})?$/.test(closePrice)&&Number.isFinite(Number(closePrice))&&Number(closePrice)>0&&parseUnits(closePrice,8,{allowZero:true})>0n) {
           map.set(closeTime,closePrice);
           timestamps.add(closeTime);
         }
@@ -365,7 +370,7 @@
         if(!Array.isArray(candle)||candle.length<2)continue;
         const timestamp=Number(candle[0]);
         const price=String(candle[1]);
-        if(Number.isSafeInteger(timestamp)&&timestamp>0&&/^\d+(?:[.]\d{1,8})?$/.test(price)&&Number.isFinite(Number(price))&&Number(price)>0&&parseUnits(price,8,{allowZero:true})>0n)map.set(timestamp,price);
+        if(isUtcDailyCloseTimestamp(timestamp)&&/^\d+(?:[.]\d{1,8})?$/.test(price)&&Number.isFinite(Number(price))&&Number(price)>0&&parseUnits(price,8,{allowZero:true})>0n)map.set(timestamp,price);
       }
       return map;
     };
