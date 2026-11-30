@@ -1,6 +1,7 @@
--- Read-only SQL tests for private.validate_portfolio_payload(jsonb).
+-- SQL tests for private.validate_portfolio_payload(jsonb) and the save RPC.
 -- Run only against atelier-atlas-dev after applying the migration.
--- This script creates no rows and changes no schema or user data.
+-- A dedicated temporary portfolio is created through the RPC and deleted in the same DO transaction.
+-- Existing spot-main portfolios and schema objects are not modified.
 
 do $tests$
 declare
@@ -13,6 +14,10 @@ declare
   v_legacy_buy jsonb;
   v_legacy_bought jsonb;
   v_invalid_existing integer;
+  v_user_id uuid;
+  v_rpc_result jsonb;
+  v_test_portfolio_key text := 'validation-rpc-test-20261130';
+  v_error_message text;
 begin
   v_empty := pg_catalog.jsonb_build_object(
     'schemaVersion', 1,
@@ -215,6 +220,88 @@ begin
     raise exception 'portfolio validation test failed: % existing DEV portfolio(s) do not pass validation', v_invalid_existing;
   end if;
 
-  raise notice 'Portfolio accounting validation tests passed; all existing DEV portfolios are valid.';
+  -- Exercise the real SECURITY DEFINER save/delete RPC with a temporary key.
+  -- Supabase auth.uid() reads the transaction-local JWT subject claim.
+  select u.id into v_user_id
+  from auth.users u
+  order by u.created_at, u.id
+  limit 1;
+
+  if v_user_id is null then
+    raise exception 'portfolio validation test failed: no DEV Auth user is available for the RPC test';
+  end if;
+
+  if exists (
+    select 1
+    from public.user_portfolios p
+    where p.user_id = v_user_id
+      and p.portfolio_key = v_test_portfolio_key
+  ) then
+    raise exception 'portfolio validation test failed: temporary RPC test key is already in use';
+  end if;
+
+  perform pg_catalog.set_config('request.jwt.claim.sub', v_user_id::text, true);
+  perform pg_catalog.set_config('request.jwt.claim.role', 'authenticated', true);
+
+  -- A structurally valid but financially inconsistent payload must be rejected
+  -- by the public save RPC before any row is inserted.
+  v_bad := pg_catalog.jsonb_set(v_empty, '{cashMicro}', pg_catalog.to_jsonb('999999999'::text), false);
+  begin
+    perform public.save_my_portfolio(v_bad, 0, v_test_portfolio_key);
+    raise exception 'portfolio validation test failed: save RPC accepted an inconsistent payload';
+  exception
+    when others then
+      get stacked diagnostics v_error_message = message_text;
+      if v_error_message <> 'invalid_portfolio_payload' then
+        raise;
+      end if;
+  end;
+
+  if exists (
+    select 1
+    from public.user_portfolios p
+    where p.user_id = v_user_id
+      and p.portfolio_key = v_test_portfolio_key
+  ) then
+    raise exception 'portfolio validation test failed: rejected payload created a row';
+  end if;
+
+  -- A valid initial save succeeds at version 1.
+  v_rpc_result := public.save_my_portfolio(v_empty, 0, v_test_portfolio_key);
+  if v_rpc_result->>'version' is distinct from '1' then
+    raise exception 'portfolio validation test failed: initial RPC save did not return version 1';
+  end if;
+
+  -- Reusing version 0 must still fail with the existing optimistic-lock conflict.
+  begin
+    perform public.save_my_portfolio(v_empty, 0, v_test_portfolio_key);
+    raise exception 'portfolio validation test failed: stale RPC version was accepted';
+  exception
+    when sqlstate '40001' then
+      null;
+  end;
+
+  -- An update with the current version succeeds and increments it to 2.
+  v_rpc_result := public.save_my_portfolio(v_empty, 1, v_test_portfolio_key);
+  if v_rpc_result->>'version' is distinct from '2' then
+    raise exception 'portfolio validation test failed: RPC update did not increment version to 2';
+  end if;
+
+  -- Delete only the temporary key; do not touch any user's spot-main portfolio.
+  v_rpc_result := public.delete_my_portfolio(2, v_test_portfolio_key);
+  if v_rpc_result->>'deleted' is distinct from 'true' then
+    raise exception 'portfolio validation test failed: temporary RPC portfolio was not deleted';
+  end if;
+
+  if exists (
+    select 1
+    from public.user_portfolios p
+    where p.user_id = v_user_id
+      and p.portfolio_key = v_test_portfolio_key
+  ) then
+    raise exception 'portfolio validation test failed: temporary RPC portfolio remained after cleanup';
+  end if;
+
+  raise notice 'Portfolio accounting validation tests passed; existing DEV portfolios are valid and save RPC create/update/conflict/delete checks passed.';
 end;
 $tests$;
