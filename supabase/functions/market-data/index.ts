@@ -525,7 +525,7 @@ function parseHistoryRequest(body: Record<string, unknown>): {
   const startTimeBySymbol: Record<string, number> = {};
   for (const symbol of symbols) {
     const raw = starts[symbol];
-    const start = raw === undefined ? minimum : Number(raw);
+    const start = raw === undefined ? minimum : typeof raw === "number" ? raw : Number.NaN;
     if (!Number.isSafeInteger(start) || start < 0 || start > now) {
       throw new Error("Une date de début d’historique est invalide.");
     }
