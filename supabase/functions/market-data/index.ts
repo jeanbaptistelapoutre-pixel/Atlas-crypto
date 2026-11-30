@@ -272,9 +272,14 @@ function historyCacheNeedsLatestClose(rows: Array<[number, string]>, createdAt: 
     (!rows.length || rows[rows.length - 1][0] < latestExpectedClose);
 }
 
-function historyCacheTtlSeconds(rows: Array<[number, string]>, now = Date.now()): number {
+function historyCacheTtlSeconds(rows: Array<[number, string]>, rangeStart: number, now = Date.now()): number {
   const latestExpectedClose = Math.floor(now / DAY_MS) * DAY_MS - 1;
-  return rows.length && rows[rows.length - 1][0] >= latestExpectedClose ? 21_600 : 300;
+  if (historyCacheNeedsBackfill(rows, rangeStart) ||
+    (rangeStart <= latestExpectedClose && (!rows.length || rows[rows.length - 1][0] < latestExpectedClose))) {
+    return 300;
+  }
+  const nextClosePlusGrace = Math.floor(now / DAY_MS) * DAY_MS + DAY_MS - 1 + 120_000;
+  return Math.min(21_600, Math.max(300, Math.ceil((nextClosePlusGrace - now) / 1000)));
 }
 
 function cacheFresh(entry: CacheEntry | null, now = Date.now()): boolean {
@@ -601,9 +606,12 @@ async function getHistory(
     let rows = cachePayloadRows(entry);
     const now = Date.now();
     const needsBackfill = historyCacheNeedsBackfill(rows, requestedStart);
+    const needsLatestClose = historyCacheNeedsLatestClose(rows, requestedStart, now);
+    const incompleteCacheCheckIsRecent = !!entry && now - Date.parse(entry.fetchedAt) < 300_000;
     const emptyRangeIsRecent = rows.length === 0 && now - requestedStart < DAY_MS;
 
-    if (!force && cacheFresh(entry) && !needsBackfill && (rows.length > 0 || emptyRangeIsRecent)) {
+    if (!force && cacheFresh(entry) && ((!needsBackfill && !needsLatestClose) || incompleteCacheCheckIsRecent) &&
+      (rows.length > 0 || emptyRangeIsRecent)) {
       candlesBySymbol[symbol] = rows.filter((row) => row[0] >= requestedStart);
       sources[symbol] = "hit";
       newestFetchedAt = oldestVerifiedTimestamp(newestFetchedAt, entry!.fetchedAt);
@@ -622,18 +630,21 @@ async function getHistory(
           .filter((row) => row[0] >= Date.now() - MAX_DAYS * DAY_MS && row[0] <= Date.now() - 1)
           .sort((a, b) => a[0] - b[0])
           .slice(-MAX_DAYS);
-        await writeCache(cacheKey, mergedRows, historyCacheTtlSeconds(mergedRows), 2_592_000);
+        await writeCache(cacheKey, mergedRows, historyCacheTtlSeconds(mergedRows, requestedStart), 2_592_000);
         const refreshedEntry = await readCache(cacheKey);
         return { rows: mergedRows, fetchedAt: refreshedEntry?.fetchedAt ?? new Date().toISOString() };
       }, 500, async () => {
         const latest = await readCache(cacheKey);
         const latestRows = cachePayloadRows(latest);
         const latestBackfill = historyCacheNeedsBackfill(latestRows, requestedStart);
+        const latestNeedsLatestClose = historyCacheNeedsLatestClose(latestRows, requestedStart);
+        const latestCheckIsRecent = !!latest && Date.now() - Date.parse(latest.fetchedAt) < 300_000;
         const latestEmptyRangeIsRecent = latestRows.length === 0 && Date.now() - requestedStart < DAY_MS;
         const latestFetchedAt = latest?.fetchedAt ?? "";
         const originalFetchedAt = entry?.fetchedAt ?? "";
         const newerThanObserved = !force || !originalFetchedAt || latestFetchedAt !== originalFetchedAt;
-        if (!newerThanObserved || !cacheFresh(latest) || latestBackfill ||
+        if (!newerThanObserved || !cacheFresh(latest) ||
+          ((latestBackfill || latestNeedsLatestClose) && !latestCheckIsRecent) ||
           (latestRows.length === 0 && !latestEmptyRangeIsRecent)) return null;
         return { rows: latestRows, fetchedAt: latestFetchedAt };
       });
