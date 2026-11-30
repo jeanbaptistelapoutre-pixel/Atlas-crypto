@@ -307,10 +307,11 @@
     if (!portfolio) return;
     marketBySymbol = Object.fromEntries(markets.map(item => [item.symbol,item]));
     const valuation = engine.valuePortfolio(portfolio,marketBySymbol);
-    const receivedAt=Date.parse(marketsUpdatedAt||'');
-    currentSpotSnapshot=valuation.complete&&Number.isFinite(receivedAt)&&receivedAt>0&&receivedAt<=Date.now()
-      ?{timestamp:receivedAt,valueMicro:valuation.totalValueMicro,kind:'spot-current',stale:marketsStale||!canTrade(),source:'Binance Spot'}
-      :null;
+    currentSpotSnapshot=engine.buildCurrentPortfolioPoint(
+      valuation,
+      marketsUpdatedAt,
+      {stale:marketsStale||!canTrade()}
+    );
     $('#cash-balance').textContent = fmt.formatUsdc(portfolio.cashMicro);
     $('#realized-pnl').textContent = formatSignedMicro(portfolio.realizedPnlMicro);
     $('#realized-pnl').className = pnlClass(portfolio.realizedPnlMicro);
