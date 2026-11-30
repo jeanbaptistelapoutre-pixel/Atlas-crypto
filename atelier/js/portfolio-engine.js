@@ -422,7 +422,7 @@
     const time=typeof timestamp==='string'?Date.parse(timestamp):Number(timestamp);
     if(!valuation||valuation.complete!==true||valuation.totalValueMicro===null||valuation.totalValueMicro===undefined)return null;
     const value=String(valuation.totalValueMicro);
-    if(!/^\\d+$/.test(value)||BigInt(value)<=0n)return null;
+    if(!/^\d+$/.test(value)||BigInt(value)<=0n)return null;
     if(!Number.isSafeInteger(time)||time<=0)return null;
     return {
       timestamp:time,
