@@ -609,7 +609,11 @@
       marketBySymbol=Object.fromEntries(markets.map(item=>[item.symbol,item]));
       renderMarketList();
       if(portfolio)renderDashboard();
-      setMarketState('success','Cours de référence reçus depuis Binance Spot · '+fmt.formatDate(marketsUpdatedAt)+'.');
+      if(result.stale) {
+        setMarketState('error','Cours en cache du '+fmt.formatDate(marketsUpdatedAt)+'. Actualisation temporairement indisponible : '+(result.error||'source de marché indisponible')+'. Les nouveaux ordres restent soumis à la fraîcheur des cours.');
+      } else {
+        setMarketState('success','Cours de référence reçus depuis le service centralisé Atlas · '+fmt.formatDate(marketsUpdatedAt)+'.');
+      }
       if(tradeDialog.open) {updateTradeSide();renderTradePreview();}
     } catch(error) {
       console.error('Atelier market data:',error);
@@ -826,8 +830,8 @@
 
   // First render and public market data refresh. No price is fabricated when the source is unavailable.
   renderMode();
-  refreshMarkets(true);
+  refreshMarkets(false);
   if(portfolio)refreshPerformanceHistory();
-  window.setInterval(()=>refreshMarkets(true),window.AtlasMarketData.refreshInterval);
+  window.setInterval(()=>refreshMarkets(false),window.AtlasMarketData.refreshInterval);
   window.setInterval(()=>{if(portfolio)refreshPerformanceHistory();},60*60*1000);
 })();
