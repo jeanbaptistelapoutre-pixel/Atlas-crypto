@@ -1,23 +1,10 @@
 (() => {
   'use strict';
-  const BASE='https://data-api.binance.vision/api/v3';
   const DAY=86400000;
   const MAX_DAYS=1000;
   const CACHE_KEY='atlas-atelier-history-v1';
-  const TIMEOUT_MS=12000;
   const RETRY_AFTER_ERROR_MS=5*60*1000;
   const SUCCESS_RECHECK_MS=6*60*60*1000;
-
-  function readRetryAfterMs(response) {
-    let header='';
-    try { header=response.headers?.get?.('Retry-After')||''; } catch {}
-    const value=String(header).trim();
-    if(!value)return null;
-    const seconds=Number(value);
-    if(Number.isFinite(seconds)&&seconds>=0)return Math.ceil(seconds*1000);
-    const date=Date.parse(value);
-    return Number.isFinite(date)?Math.max(0,date-Date.now()):null;
-  }
 
   function emptyCache(portfolio) {
     return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,checkedWithErrors:false,lastSuccessAt:null,retryAfterAt:null,rateLimitCount:0,lastErrors:[],candles:{}};
@@ -66,7 +53,7 @@
     catch(error) { console.warn('Atelier : cache historique non enregistré.',error); return false; }
   }
 
-  async function fetchAssetHistory(asset,startTime,now) {
+  async function fetchAssetHistory(asset,startTime,now,force=false) {
     const client=window.AtlasSupabaseClient;
     if(!client?.functions||typeof client.functions.invoke!=='function') {
       throw new Error('La session Atelier n’est pas prête pour récupérer l’historique de marché.');
@@ -76,7 +63,7 @@
         action:'history',
         symbols:[asset.symbol],
         startTimeBySymbol:{[asset.symbol]:Math.max(0,Math.floor(startTime))},
-        force:true
+        force:force===true
       }
     });
     if(error) {
@@ -158,7 +145,7 @@
       if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
         attemptedRefresh=true;
         try {
-          const response=await fetchAssetHistory(asset,startTime,now);
+          const response=await fetchAssetHistory(asset,startTime,now,force);
           const byTime=new Map(merged.map(row=>[Number(row[0]),row]));
           response.rows.forEach(row=>byTime.set(Number(row[0]),row));
           merged=[...byTime.values()].sort((a,b)=>a[0]-b[0]).slice(-MAX_DAYS);
