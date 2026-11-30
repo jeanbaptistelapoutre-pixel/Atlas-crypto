@@ -605,20 +605,13 @@
       const reference=historyBenchmarks[symbol];
       const market=marketBySymbol[symbol];
       if(!reference?.basePrice||!market?.price)return null;
-      try {
-        const basePrice=engine.parseUnits(reference.basePrice,8);
-        const currentPrice=engine.parseUnits(market.price,8);
-        if(basePrice<=0n||currentPrice<=0n)return null;
-        return {
-          timestamp:liveSpot.timestamp,
-          valueMicro:((BigInt(portfolio.initialCapitalMicro)*currentPrice)/basePrice).toString(),
-          kind:'spot-current',
-          stale:liveSpot.stale,
-          source:'Binance Spot'
-        };
-      } catch {
-        return null;
-      }
+      return engine.buildCurrentBenchmarkPoint(
+        portfolio.initialCapitalMicro,
+        reference.basePrice,
+        market.price,
+        liveSpot.timestamp,
+        {stale:liveSpot.stale}
+      );
     };
     const liveBtc=historyComparisons.BTC?buildLiveBenchmarkPoint('BTC'):null;
     const liveEth=historyComparisons.ETH?buildLiveBenchmarkPoint('ETH'):null;
@@ -983,14 +976,14 @@
         const reference=historyBenchmarks[symbol];
         const market=marketBySymbol[symbol];
         if(!reference?.basePrice||!market?.price)continue;
-        try {
-          const basePrice=engine.parseUnits(reference.basePrice,8);
-          const currentPrice=engine.parseUnits(market.price,8);
-          if(basePrice>0n&&currentPrice>0n) {
-            const value=(BigInt(portfolio.initialCapitalMicro)*currentPrice)/basePrice;
-            (symbol==='BTC'?btcByTime:ethByTime).set(currentSpotSnapshot.timestamp,value.toString());
-          }
-        } catch {}
+        const point=engine.buildCurrentBenchmarkPoint(
+          portfolio.initialCapitalMicro,
+          reference.basePrice,
+          market.price,
+          currentSpotSnapshot.timestamp,
+          {stale:currentSpotSnapshot.stale}
+        );
+        if(point)(symbol==='BTC'?btcByTime:ethByTime).set(point.timestamp,point.valueMicro);
       }
     }
     const timestamps=[...new Set([...portfolioByTime.keys(),...btcByTime.keys(),...ethByTime.keys()])].sort((a,b)=>a-b);
