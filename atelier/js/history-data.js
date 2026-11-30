@@ -6,6 +6,10 @@
   const RETRY_AFTER_ERROR_MS=5*60*1000;
   const SUCCESS_RECHECK_MS=6*60*60*1000;
 
+  function isUtcDailyCloseTimestamp(timestamp) {
+    return Number.isSafeInteger(timestamp)&&timestamp>0&&timestamp%DAY===DAY-1;
+  }
+
   function emptyCache(portfolio) {
     return {version:1,createdAt:portfolio.createdAt,checkedDay:0,checkedAt:0,checkedWithErrors:false,lastSuccessAt:null,retryAfterAt:null,rateLimitCount:0,lastErrors:[],candles:{}};
   }
@@ -25,7 +29,7 @@
           if(!Array.isArray(row)||row.length!==2)continue;
           const timestamp=Number(row[0]);
           const price=String(row[1]);
-          if(!Number.isSafeInteger(timestamp)||timestamp<=0||timestamp>now-1||!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||!Number.isFinite(Number(price))||Number(price)<=0)continue;
+          if(!isUtcDailyCloseTimestamp(timestamp)||timestamp>now-1||!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||!Number.isFinite(Number(price))||Number(price)<=0)continue;
           byTime.set(timestamp,[timestamp,price]);
         }
         const clean=[...byTime.values()].sort((a,b)=>a[0]-b[0]).slice(-MAX_DAYS);
@@ -92,7 +96,7 @@
     const rows=Array.isArray(rawRows)?rawRows
       .filter(row=>Array.isArray(row)&&row.length===2)
       .map(row=>[Number(row[0]),String(row[1])])
-      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^[0-9]+(?:[.][0-9]{1,8})?$/.test(row[1])&&Number.isFinite(Number(row[1]))&&Number(row[1])>0):[];
+      .filter(row=>isUtcDailyCloseTimestamp(row[0])&&row[0]<=now-1&&/^[0-9]+(?:[.][0-9]{1,8})?$/.test(row[1])&&Number.isFinite(Number(row[1]))&&Number(row[1])>0):[];
     const itemErrors=Array.isArray(data.errors)?data.errors.filter(item=>item&&item.symbol===asset.symbol):[];
     return {
       rows,
@@ -148,7 +152,7 @@
     let rateLimitDetected=false;
     for(const symbol of symbols) {
       const asset=assetBySymbol[symbol];
-      const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isSafeInteger(Number(row[0]))&&Number(row[0])>0&&Number(row[0])<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))&&Number.isFinite(Number(row[1]))&&Number(row[1])>0).sort((a,b)=>Number(a[0])-Number(b[0])):[];
+      const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&isUtcDailyCloseTimestamp(Number(row[0]))&&Number(row[0])<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))&&Number.isFinite(Number(row[1]))&&Number(row[1])>0).sort((a,b)=>Number(a[0])-Number(b[0])):[];
       let merged=existing.filter(row=>Number(row[0])>=rangeStart&&Number(row[0])<=now-1);
       const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
       const needsBackfill=historyCacheNeedsBackfill(merged,rangeStart);
