@@ -215,6 +215,111 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       "number of requests served from the cache after waiting",
     );
 
+    // The same cache double-check must deduplicate concurrent daily-history refreshes.
+    let historyCacheRecord: Record<string, unknown> | null = null;
+    let historyLeaseHeld = false;
+    let upstreamHistoryCalls = 0;
+    let historyLeaseReleaseCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith("/auth/v1/user")) {
+        return new Response(JSON.stringify({ id: "unit-test-user" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_cache_read")) {
+        return new Response(JSON.stringify(historyCacheRecord), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_acquire_upstream_slot")) {
+        if (historyLeaseHeld) {
+          return new Response(JSON.stringify({
+            acquired: false,
+            retryAfterMs: 200,
+            reason: "lease_busy",
+          }), { status: 200, headers: { "Content-Type": "application/json" } });
+        }
+        historyLeaseHeld = true;
+        return new Response(JSON.stringify({
+          acquired: true,
+          token: leaseToken,
+          retryAfterMs: 0,
+          reason: "acquired",
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_cache_write")) {
+        const body = JSON.parse(String(init?.body || "{}"));
+        const now = Date.now();
+        historyCacheRecord = {
+          payload: body.p_payload,
+          fetchedAt: new Date(now).toISOString(),
+          expiresAt: new Date(now + 21_600_000).toISOString(),
+          staleUntil: new Date(now + 2_592_000_000).toISOString(),
+        };
+        return new Response(JSON.stringify({ fetchedAt: historyCacheRecord.fetchedAt }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.endsWith("/rest/v1/rpc/market_data_release_upstream_slot")) {
+        historyLeaseHeld = false;
+        historyLeaseReleaseCalls += 1;
+        return new Response("true", { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/api/v3/klines?")) {
+        upstreamHistoryCalls += 1;
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        const requestUrl = new URL(url);
+        const startTime = Number(requestUrl.searchParams.get("startTime"));
+        const todayStart = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+        const firstDay = Math.floor(startTime / 86_400_000) * 86_400_000;
+        const rows: unknown[][] = [];
+        for (let openTime = firstDay; openTime < todayStart; openTime += 86_400_000) {
+          rows.push([openTime, "100", "100", "100", "100", "1", openTime + 86_400_000 - 1]);
+        }
+        return new Response(JSON.stringify(rows), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      throw new Error("Unexpected fetch in concurrent history test: " + url);
+    }) as typeof fetch;
+
+    const historyRequestStart = Math.floor(Date.now() / 86_400_000) * 86_400_000 - 10 * 86_400_000;
+    const makeHistoryRequest = () => new Request(
+      "https://atlas-unit-test.supabase.co/functions/v1/market-data",
+      {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          action: "history",
+          symbols: ["BTC"],
+          startTimeBySymbol: { BTC: historyRequestStart },
+        }),
+      },
+    );
+    const [firstHistory, secondHistory] = await Promise.all([
+      handleRequest(makeHistoryRequest()),
+      handleRequest(makeHistoryRequest()),
+    ]);
+    const firstHistoryBody = await firstHistory.json() as Record<string, unknown>;
+    const secondHistoryBody = await secondHistory.json() as Record<string, unknown>;
+    const firstSources = firstHistoryBody.sources as Record<string, unknown>;
+    const secondSources = secondHistoryBody.sources as Record<string, unknown>;
+    assertEquals(firstHistory.status, 200, "first concurrent history status");
+    assertEquals(secondHistory.status, 200, "second concurrent history status");
+    assertEquals(upstreamHistoryCalls, 1, "upstream history calls for two concurrent users");
+    assertEquals(historyLeaseReleaseCalls, 2, "history shared lease releases");
+    assertEquals(
+      [firstSources.BTC, secondSources.BTC].filter((value) => value === "waited-cache-hit").length,
+      1,
+      "number of history requests served from the cache after waiting",
+    );
+
+
   } finally {
     globalThis.fetch = originalFetch;
     for (const key of keys) {
