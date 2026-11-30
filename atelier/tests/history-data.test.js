@@ -14,7 +14,7 @@ function makeDate(now) {
     static now(){return now;}
   };
 }
-function loadHistory({now,fetchImpl,initialStorage={}}) {
+function loadHistory({now,fetchImpl,initialStorage={},edgeUpdatedAt}={}) {
   const storage={...initialStorage};
   const localStorage={
     getItem:key=>Object.prototype.hasOwnProperty.call(storage,key)?storage[key]:null,
@@ -71,7 +71,7 @@ function loadHistory({now,fetchImpl,initialStorage={}}) {
       symbols:[symbol],
       errors:[],
       sources:{[symbol]:'refreshed'},
-      updatedAt:new Date(now).toISOString(),
+      updatedAt:edgeUpdatedAt===undefined?new Date(now).toISOString():edgeUpdatedAt,
       checkedAt:new Date(now).toISOString()
     },error:null};
   }}};
@@ -296,4 +296,25 @@ test('stops the historical request sequence immediately after the first HTTP 429
   const shared=JSON.parse(loaded.storage['atlas-atelier-binance-rate-limit-v1']);
   assert.equal(shared.status,429);
   assert.equal(shared.retryAt,now+300000);
+});
+
+test('does not fabricate a successful history reception timestamp when the Edge response omits it',async()=>{
+  const now=Date.UTC(2026,10,28,14,0,0);
+  const createdAt=new Date(now-5*DAY).toISOString();
+  const close0=now-3*DAY+DAY-1;
+  const close1=now-2*DAY+DAY-1;
+  const fetchImpl=async()=>response([
+    [close0,0,0,0,'60000',0,close0],
+    [close1,0,0,0,'61000',0,close1]
+  ]);
+  const loaded=loadHistory({now,fetchImpl,edgeUpdatedAt:null});
+  const result=await loaded.api.getDailyHistory(portfolio(createdAt));
+  assert.equal(result.candlesBySymbol.BTC.length,2);
+  assert.equal(result.candlesBySymbol.ETH.length,2);
+  assert.equal(result.errors.length,2,'missing server timestamps remain visible for both required assets');
+  assert.match(result.errors[0].message,/sans horodatage de réception vérifiable/);
+  const persisted=JSON.parse(loaded.storage['atlas-atelier-history-v1']);
+  assert.equal(persisted.lastSuccessAt,null,'the client must not stamp its local clock as a server reception time');
+  assert.equal(persisted.checkedWithErrors,true);
+  assert.ok(persisted.checkedAt<=now);
 });
