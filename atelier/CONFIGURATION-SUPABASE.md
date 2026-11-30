@@ -4,7 +4,7 @@ Dernière mise à jour : 30 novembre 2026. Les contrôles Supabase en lecture se
 
 ## État confirmé
 
-La PR #16 (validation comptable serveur) a été fusionnée le 30 novembre 2026. Le HEAD actuel de `main` est `44b232d3b7e2baa51bcdf167d7ecebcd22056a09` et le déploiement Vercel Production `dpl_2gJzZWBVYodvi7Dxsstg2E6Koxb8` est `READY`. La CI #74 de `main` a réussi, avec les tests JavaScript, la syntaxe et `git diff --check`. Le service de marché centralisé décrit dans cette mise à jour est encore en cours de construction sur une branche Preview séparée ; il n'est pas intégré à `main` ni déployé en Production.
+La PR #16 (validation comptable serveur) a été fusionnée le 30 novembre 2026. Le HEAD actuel de `main` est `44b232d3b7e2baa51bcdf167d7ecebcd22056a09` et le déploiement Vercel Production `dpl_2gJzZWBVYodvi7Dxsstg2E6Koxb8` est `READY`. La CI #74 de `main` a réussi, avec les tests JavaScript, la syntaxe et `git diff --check`. Le service de marché centralisé décrit ci-dessous reste sur une branche Preview séparée ; il n'est pas intégré à `main` ni déployé en Production. Aucune variable Vercel Production, migration SQL Production ou Edge Function Production n'a été modifiée.
 
 Dernier contrôle de santé Supabase documenté le 29 novembre 2026 : les projets atelier-atlas-dev (clddyqyewsimspmizlnc) et atelier-atlas-prod (ymouldtdcifoojhgjcox) étaient tous deux ACTIVE_HEALTHY, en région Paris (eu-west-3), sous PostgreSQL 17.12.
 
@@ -57,15 +57,15 @@ Les trois variables Preview sont présentes et limitées à cette branche :
 - `ATLAS_SUPABASE_PUBLISHABLE_KEY` → clé Publishable DEV ;
 - `ATLAS_SUPABASE_ENV` → `development`.
 
-Déploiement Preview précis (commit `d022267430114284c53ebf3e71241f4e44e75696`, état READY) :
+Dernière Preview après correction de la contention du verrou (déploiement `dpl_DNGJAX6nkMuj3489yr1B5becgYPw`, commit `e9b67f6de88ffd8ee03221199977a860142d4be2`, état READY) :
 
-`https://atlas-crypto-pq7x6e7zc-jeanbaptistelapoutre-6483.vercel.app/atelier/`
+`https://atlas-crypto-es6f6onci-jeanbaptistelapoutre-6483.vercel.app/atelier/`
 
 Alias de branche attribué par Vercel :
 
 `https://atlas-crypto-git-feat-market-d-f2ff85-jeanbaptistelapoutre-6483.vercel.app/atelier/`
 
-Le contrôle HTTP de `/api/atelier-config` sur ce déploiement a répondu 200, avec uniquement `url` et `publishableKey`, et l'URL correspond exactement au projet Supabase DEV. La page `/atelier/` répond 200 et contient le formulaire d'authentification. La connexion et l'invocation authentifiée de l'Edge Function restent à tester manuellement sur cette Preview.
+Le contrôle HTTP de `/api/atelier-config` sur cette version a répondu 200, avec uniquement `url` et `publishableKey`, et l'URL correspond exactement au projet Supabase DEV. La page `/atelier/` répond 200 et contient le formulaire d'authentification. Le parcours authentifié doit maintenant être retesté sur cette Preview pour vérifier que l'historique BTC/ETH ne rencontre plus de contention avec le chargement des tickers.
 
 ### Production — projet actif et déployé
 
@@ -247,9 +247,9 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 - Diagnostic des captures utilisateur : les huit tickers Spot s'affichent correctement ; l'historique répond avec le message de contention. Les logs Edge montrent des appels authentifiés qui prennent environ 1,2 à 2,1 secondes. Le premier mécanisme d'attente ne sondait que pendant environ 800 ms, ce qui était trop court lorsque les appels ticker/history se chevauchaient. Le dernier état SQL contrôlé ne présentait ni bail actif, ni cooldown, et le dernier statut amont était HTTP 200 : aucun indice d'un blocage 418/429 pendant cette observation.
 - Correctif : la RPC `market_data_acquire_upstream_slot` expose maintenant la raison de contention. La fonction Edge attend jusqu'à 5 secondes pour un bail ou un intervalle normal, mais retourne immédiatement en cas de cooldown 418/429.
 - Tests SQL `supabase/tests/market_data_cache.sql` : succès dans une transaction annulée ; les cas couvrent maintenant `lease_busy`, `spacing` et `cooldown`. Les droits restent réservés à `service_role`, les rôles navigateur n'ont pas accès au schéma privé et aucune donnée de cache de test n'est conservée.
-- GitHub Actions, exécution #106 sur le commit `19eb2a73b9acee7f1f29c41776b200d0d79d8df3` : succès ; tests JavaScript, syntaxe, `deno check` de l'Edge Function et `git diff --check` validés. La nouvelle version du nom de fichier de migration et la synchronisation documentaire doivent encore repasser la CI.
+- GitHub Actions, exécution #109 sur le commit `02f10ad508a1f1f8882f464935e86205132453c6` : succès ; 84 tests JavaScript, 0 échec ; syntaxe JavaScript, `deno check supabase/functions/market-data/index.ts` et `git diff --check` validés. Le commit documentaire qui suit ne modifie aucun fichier applicatif ou SQL.
 - Les variables Vercel Preview `ATLAS_SUPABASE_URL`, `ATLAS_SUPABASE_PUBLISHABLE_KEY` et `ATLAS_SUPABASE_ENV=development` sont ciblées explicitement sur la branche `feat/market-data-edge-cache`. Aucune variable Production n'a été modifiée.
-- La prochaine Preview doit être créée sur le dernier commit après intégration du nom de migration et des documents ; aucune recette navigateur corrigée n'est encore déclarée terminée.
+- La Preview corrigée est disponible sur le commit `e9b67f6de88ffd8ee03221199977a860142d4be2`. La vérification statique HTTP 200 et la séparation DEV sont confirmées. La recette navigateur authentifiée de l'historique corrigé reste à confirmer par l'utilisateur.
 
 La migration de validation comptable est versionnée dans la PR #16 et appliquée uniquement sur DEV. Production conserve ses trois migrations initiales. Aucun schéma, aucune fonction RPC, aucune donnée utilisateur et aucune variable Supabase/Vercel Production n'ont été modifiés par ces migrations.
 
