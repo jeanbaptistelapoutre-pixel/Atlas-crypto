@@ -92,6 +92,7 @@ test('rejects invalid prices and never fabricates zero percentage changes',async
   const items=validItems().map(item=>({...item}));
   items[0].price='0';
   items[1].price='0.123456789';
+  items[4].price='9'.repeat(400);
   items[2].change24h=null;
   items[3].change24h='not-a-number';
   const loaded=loadMarketData(async()=>({data:payload(items),error:null}));
@@ -149,4 +150,14 @@ test('refuses market data without a verifiable server timestamp instead of stamp
     error:null
   }));
   await assert.rejects(loaded.api.getMarkets(),/aucun horodatage vérifiable/);
+});
+
+test('rejects future server and item timestamps instead of presenting future market data as current',async()=>{
+  const future=new Date(Date.now()+60_000).toISOString();
+  const items=validItems().map(item=>({...item,fetchedAt:future}));
+  const loaded=loadMarketData(async()=>({
+    data:payload(items,{updatedAt:future}),
+    error:null
+  }));
+  await assert.rejects(loaded.api.getMarkets(),/horodatage vérifiable/);
 });
