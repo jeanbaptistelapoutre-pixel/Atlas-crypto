@@ -579,7 +579,7 @@ test('rejects intraday timestamps from daily portfolio and benchmark performance
   const history=engine.buildDailyPerformance(portfolio,{
     BTC:[[intraday,'10000'],[firstClose,'10000'],[secondClose,'11000']]
   },Date.parse(portfolio.createdAt));
-  const dailyTimestamps=history.filter(point=>point.kind==='daily-close').map(point=>point.timestamp);
+  const dailyTimestamps=Array.from(history.filter(point=>point.kind==='daily-close'),point=>point.timestamp);
   assert.deepEqual(dailyTimestamps,[firstClose,secondClose]);
 
   const benchmark=engine.buildBenchmarkPerformance(history,{
