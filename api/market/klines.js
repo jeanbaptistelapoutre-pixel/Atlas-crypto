@@ -31,7 +31,7 @@ async function handler(req, res) {
     const payload = await requestBinance(path);
     const candles = sanitizeKlinePayload(payload);
 
-    setPublicCacheHeaders(res, 3600, 21600);
+    setPublicCacheHeaders(res, 1800, 3600);
     return res.status(200).json(candles);
   } catch (error) {
     return upstreamFailure(res, error);
