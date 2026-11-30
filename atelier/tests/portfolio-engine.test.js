@@ -475,6 +475,11 @@ test('long mixed buy/sell sequences preserve every portfolio accounting invarian
       Object.entries(prices).map(([symbol,price])=>[symbol,{price}])
     ));
     assert.equal(valuation.complete,true,'incomplete valuation at sequence step '+step);
+    assert.equal(
+      valuation.totalPnlMicro,
+      (BigInt(valuation.totalValueMicro)-BigInt(portfolio.initialCapitalMicro)).toString(),
+      'total P&L must reconcile exactly to current value minus initial capital at sequence step '+step
+    );
     const allocation=engine.buildPortfolioAllocation(portfolio,valuation);
     assert.equal(allocation.complete,true,'incomplete allocation at sequence step '+step);
     assert.equal(
