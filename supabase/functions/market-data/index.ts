@@ -1,7 +1,24 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+
+function readServerKey(): string {
+  const rawSecretKeys = Deno.env.get("SUPABASE_SECRET_KEYS");
+  if (rawSecretKeys) {
+    try {
+      const keys = JSON.parse(rawSecretKeys) as Record<string, unknown>;
+      if (typeof keys.default === "string" && keys.default.startsWith("sb_secret_")) {
+        return keys.default;
+      }
+    } catch {
+      console.error("market-data could not parse the Supabase secret-key environment.");
+    }
+  }
+  // Compatibility fallback while the project finishes migrating its server keys.
+  return Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
+}
+
+const SERVER_API_KEY = readServerKey();
 const BINANCE_BASE = "https://data-api.binance.vision/api/v3";
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 1_000;
@@ -109,8 +126,7 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
     {
       method: "POST",
       headers: {
-        "apikey": SERVICE_ROLE_KEY,
-        "Authorization": "Bearer " + SERVICE_ROLE_KEY,
+        "apikey": SERVER_API_KEY,
         "Content-Type": "application/json",
         "Accept": "application/json",
       },
@@ -449,7 +465,7 @@ async function authenticateUser(authorization: string | null): Promise<boolean> 
   const response = await fetchWithTimeout(SUPABASE_URL + "/auth/v1/user", {
     method: "GET",
     headers: {
-      "apikey": SERVICE_ROLE_KEY,
+      "apikey": SERVER_API_KEY,
       "Authorization": authorization,
       "Accept": "application/json",
     },
@@ -466,7 +482,7 @@ async function handleRequest(req: Request): Promise<Response> {
     headers.set("Allow", "POST, OPTIONS");
     return jsonResponse({ error: "method_not_allowed" }, 405, headers);
   }
-  if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
+  if (!SUPABASE_URL || !SERVER_API_KEY) {
     console.error("market-data required server environment is missing");
     return jsonResponse({ error: "service_unavailable" }, 503, headers);
   }
