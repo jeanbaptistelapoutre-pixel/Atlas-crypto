@@ -439,3 +439,29 @@ test('current Spot chart snapshot is withheld for incomplete valuations or inval
   assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'10000000000'},'not-a-date'),null);
   assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'0'},Date.now()),null);
 });
+
+test('current BTC/ETH benchmark Spot point uses integer precision and the selected portfolio capital',()=>{
+  const engine=loadEngine();
+  const timestamp=Date.parse('2026-11-30T19:38:00.000Z');
+  const btc=engine.buildCurrentBenchmarkPoint('10000000000','40000','50000',timestamp);
+  assert.deepEqual(JSON.parse(JSON.stringify(btc)),{
+    timestamp,
+    valueMicro:'12500000000',
+    kind:'spot-current',
+    stale:false,
+    source:'Binance Spot'
+  });
+  const cached=engine.buildCurrentBenchmarkPoint('10000000000','2000','1800',timestamp,{stale:true});
+  assert.equal(cached.valueMicro,'9000000000');
+  assert.equal(cached.stale,true);
+});
+
+test('current benchmark Spot point rejects zero, malformed prices, capital and timestamps',()=>{
+  const engine=loadEngine();
+  const timestamp=Date.parse('2026-11-30T19:38:00.000Z');
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','0','50000',timestamp),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','0',timestamp),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('0','40000','50000',timestamp),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','invalid','50000',timestamp),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','50000','invalid'),null);
+});
