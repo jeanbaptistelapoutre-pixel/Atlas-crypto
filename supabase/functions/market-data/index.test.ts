@@ -26,7 +26,7 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
   Deno.env.set("SUPABASE_SECRET_KEYS", JSON.stringify({ default: "sb_secret_unit_test" }));
 
   try {
-    const { handleRequest, validateCachedTickers, cachePayloadRows, parseHistoryRequest } =
+    const { handleRequest, validateCachedTickers, validateCachedHistoryRows, cachePayloadRows, parseHistoryRequest } =
       await import("./index.ts");
 
     globalThis.fetch = (async (input: RequestInfo | URL) => {
@@ -104,6 +104,21 @@ Deno.test("market-data handles cache outages and validates cached/request payloa
       staleUntil: fetchedAt,
     });
     assertEquals(rows.length, 1, "number of valid cached candles");
+    assertEquals(
+      validateCachedHistoryRows([[Date.now() - 1_000, "1.25"]]),
+      true,
+      "valid history cache payload",
+    );
+    assertEquals(
+      validateCachedHistoryRows([[0, "1"]]),
+      false,
+      "invalid history cache timestamp",
+    );
+    assertEquals(
+      validateCachedHistoryRows([[Date.now() - 1_000, "1.25"], [Date.now() - 1_000, "1.3"]]),
+      false,
+      "duplicate history cache timestamp",
+    );
 
     assertThrows(
       () => parseHistoryRequest({ symbols: ["BTC", "FAKE"] }),
