@@ -159,7 +159,7 @@ test('builds BTC and ETH buy-and-hold benchmarks from the first common daily clo
   assert.deepEqual(Array.from(eth.points,point=>point.valueMicro),['10000000000','8000000000']);
 });
 
-test('benchmark series omits dates without a matching BTC and ETH close',()=>{
+test('benchmark series omits dates without a close for the selected asset',()=>{
   const engine=loadEngine();
   const firstClose=Date.UTC(2026,1,2,23,59,59,999);
   const missingClose=Date.UTC(2026,1,3,23,59,59,999);
@@ -176,6 +176,26 @@ test('benchmark series omits dates without a matching BTC and ETH close',()=>{
   );
   assert.deepEqual(Array.from(benchmark.points,point=>point.timestamp),[firstClose,lastClose]);
   assert.equal(benchmark.points.length,2);
+});
+
+test('BTC and ETH benchmarks keep independent dates when the other asset has a missing close',()=>{
+  const engine=loadEngine();
+  const firstClose=Date.UTC(2026,1,2,23,59,59,999);
+  const middleClose=Date.UTC(2026,1,3,23,59,59,999);
+  const lastClose=Date.UTC(2026,1,4,23,59,59,999);
+  const portfolioPoints=[
+    {timestamp:firstClose,valueMicro:'10000000000',kind:'daily-close'},
+    {timestamp:middleClose,valueMicro:'10100000000',kind:'daily-close'},
+    {timestamp:lastClose,valueMicro:'10200000000',kind:'daily-close'}
+  ];
+  const candles={
+    BTC:[[firstClose,'40000'],[middleClose,'41000'],[lastClose,'42000']],
+    ETH:[[firstClose,'2000'],[lastClose,'2100']]
+  };
+  const btc=engine.buildBenchmarkPerformance(portfolioPoints,candles,'10000000000','BTC');
+  const eth=engine.buildBenchmarkPerformance(portfolioPoints,candles,'10000000000','ETH');
+  assert.deepEqual(Array.from(btc.points,point=>point.timestamp),[firstClose,middleClose,lastClose]);
+  assert.deepEqual(Array.from(eth.points,point=>point.timestamp),[firstClose,lastClose]);
 });
 
 test('builds a complete allocation including cash and rounds shares to exactly 100 percent',()=>{
