@@ -51,7 +51,7 @@
       throw error;
     } finally {clearTimeout(timeout);}
   }
-  function normalise(ticker,asset) {
+  function normalise(ticker,asset,fetchedAt) {
     const price=String(ticker?.lastPrice??'');
     if(!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)return null;
     const rawChange=ticker?.priceChangePercent;
@@ -61,7 +61,7 @@
       symbol:asset.symbol,name:asset.name,pair:asset.pair,mark:asset.mark,
       price,
       change24h:Number.isFinite(change)?change:null,
-      fetchedAt:new Date().toISOString(),
+      fetchedAt,
       source:'Binance Spot'
     };
   }
@@ -82,12 +82,16 @@
     if(state){rateLimitedUntil=monotonicNow()+Math.max(0,state.retryAt-Date.now());lastRateLimitError=error;}
   }
   async function fetchBatch() {
-    // All browsers now share one same-origin, allow-listed server endpoint.
-    // The CDN caches this public response; the browser never calls Binance directly.
+    // The gateway's timestamp is generated at the upstream fetch and cached with the payload.
+    // Do not replace it with the browser response time: a CDN HIT may intentionally be older.
     const payload=await fetchWithTimeout('/api/market/ticker');
-    if(!Array.isArray(payload))throw new Error('Format de réponse inattendu de la passerelle de marché.');
-    const byPair=new Map(payload.filter(item=>item&&typeof item.symbol==='string').map(item=>[item.symbol,item]));
-    return ASSETS.map(asset=>normalise(byPair.get(asset.pair)||{},asset)).filter(Boolean);
+    if(!payload||!Array.isArray(payload.items))throw new Error('Format de réponse inattendu de la passerelle de marché.');
+    const timestamp=Date.parse(payload.updatedAt);
+    if(!Number.isFinite(timestamp))throw new Error('Horodatage de la source de marché invalide.');
+    const updatedAt=new Date(timestamp).toISOString();
+    const byPair=new Map(payload.items.filter(item=>item&&typeof item.symbol==='string').map(item=>[item.symbol,item]));
+    const items=ASSETS.map(asset=>normalise(byPair.get(asset.pair)||{},asset,updatedAt)).filter(Boolean);
+    return {items,updatedAt};
   }
   async function getMarkets({force=false}={}) {
     syncRateLimit();
@@ -101,9 +105,9 @@
       error.retryAfterMs=rateLimitedUntil-now;
       throw error;
     }
-    pending=fetchBatch().then(items=>{
-      if(!items.length)throw new Error('Aucun des actifs suivis ne dispose actuellement d’une paire USDC disponible sur la source.');
-      cached={items,updatedAt:new Date().toISOString(),source:'Binance Spot'};
+    pending=fetchBatch().then(result=>{
+      if(!result.items.length)throw new Error('Aucun des actifs suivis ne dispose actuellement d’une paire USDC disponible sur la source.');
+      cached={items:result.items,updatedAt:result.updatedAt,source:'Binance Spot'};
       lastFetchMonotonic=monotonicNow();
       const activeRateLimit=window.AtlasBinanceRateLimit?.onSuccess?.();
       if(!activeRateLimit){rateLimitedUntil=0;lastRateLimitError=null;}
