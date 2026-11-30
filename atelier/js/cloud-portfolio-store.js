@@ -56,6 +56,13 @@
     return {portfolio:parsed,version:remoteVersion,updatedAt:record.updated_at||null};
   }
 
+  function validateRemoteDeletion(record) {
+    if(!record||record.deleted!==true)throw new Error('Le marqueur de suppression du portefeuille est invalide.');
+    const remoteVersion=Number(record.version);
+    if(!Number.isSafeInteger(remoteVersion)||remoteVersion<1)throw new Error('La version du marqueur de suppression est invalide.');
+    return {version:remoteVersion,updatedAt:record.updated_at||null};
+  }
+
   async function rpc(session,name,args) {
     ensureActive(session);
     if(!session.client||!session.userId)throw new Error('Votre session Atelier n’est pas prête.');
@@ -128,6 +135,30 @@
         const record=await rpc(session,'get_my_portfolio',{p_portfolio_key:PORTFOLIO_KEY});
         ensureActive(session);
         if(record) {
+          if(record.deleted===true) {
+            const deleted=validateRemoteDeletion(record);
+            ensureActive(session);
+            session.version=deleted.version;
+            session.updatedAt=deleted.updatedAt;
+            try {
+              window.AtlasPortfolioStore.clear();
+              session.localCopyWarning=null;
+            } catch(error) {
+              session.localCopyWarning=error instanceof Error
+                ?error.message
+                :'La copie locale de secours n’a pas pu être nettoyée après la suppression cloud.';
+            }
+            ensureActive(session);
+            session.ready=true;
+            return {
+              portfolio:null,
+              source:'cloud-deleted',
+              version:session.version,
+              updatedAt:session.updatedAt,
+              localSaved:!session.localCopyWarning,
+              localWarning:session.localCopyWarning
+            };
+          }
           const remote=validateRemoteRecord(record);
           ensureActive(session);
           session.version=remote.version;
@@ -214,14 +245,21 @@
     }
     return enqueue(session,async()=>{
       ensureActive(session);
-      if(session.version>0) {
-        await rpc(session,'delete_my_portfolio',{
-          p_expected_version:session.version,
-          p_portfolio_key:PORTFOLIO_KEY
-        });
+      const deletion=await rpc(session,'delete_my_portfolio',{
+        p_expected_version:session.version,
+        p_portfolio_key:PORTFOLIO_KEY
+      });
+      if(deletion?.deleted!==true) {
+        throw new Error('Supabase n’a pas confirmé la suppression du portefeuille.');
       }
-      session.version=0;
-      session.updatedAt=null;
+      const deletionVersion=Number(deletion.version);
+      if(!Number.isSafeInteger(deletionVersion)||deletionVersion<1) {
+        throw new Error('La version du marqueur de suppression est invalide.');
+      }
+      // Keep the tombstone version: creating a new portfolio must explicitly
+      // reactivate this row instead of racing a stale local backup into a new row.
+      session.version=deletionVersion;
+      session.updatedAt=deletion.updated_at||null;
       if(!isActive(session)) {
         return {
           deleted:true,
