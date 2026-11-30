@@ -1163,9 +1163,14 @@
     'Les données locales illisibles seront supprimées. Cette action ne peut pas les réparer. Vérifiez d’abord que vous disposez d’une sauvegarde.',
     async()=>{
       try {
-        await window.AtlasCloudPortfolioStore.remove();
-        store.clear();portfolio=null;renderMode();
-        setMarketState(markets.length?'success':'loading','Les données illisibles ont été supprimées. Vous pouvez créer un nouveau portefeuille.');
+        const removal=await window.AtlasCloudPortfolioStore.remove();
+        portfolio=null;renderMode();
+        setMarketState(
+          markets.length?'success':'loading',
+          removal.localCleared
+            ?'Les données illisibles ont été supprimées du cloud et de la copie locale. Vous pouvez créer un nouveau portefeuille.'
+            :'Les données illisibles ont été supprimées du cloud, mais la copie locale n’a pas pu être entièrement nettoyée. Vérifiez le stockage du navigateur avant de réutiliser cet appareil.'
+        );
       } catch(error) { alert(error.message); }
     }
   ));
@@ -1186,10 +1191,15 @@
   });
   $('#reset-portfolio').addEventListener('click',()=>openConfirm('Réinitialiser le portefeuille ?', 'Cette action supprimera le portefeuille, ses positions et tout son historique dans votre compte Atelier. Pensez à exporter une sauvegarde avant de continuer.',async()=>{
     try {
-      await window.AtlasCloudPortfolioStore.remove();
+      const removal=await window.AtlasCloudPortfolioStore.remove();
       portfolio=null;historyInfo=null;historyPoints=[];historyBenchmarks={BTC:[],ETH:[]};historyError=null;
       renderMode();$('#initial-capital').value='10000';
-      setMarketState(markets.length?'success':'loading','Portefeuille réinitialisé dans votre compte. Vous pouvez en créer un nouveau.');
+      setMarketState(
+        markets.length?'success':'loading',
+        removal.localCleared
+          ?'Portefeuille supprimé du cloud et de la copie locale. Vous pouvez en créer un nouveau.'
+          :'Portefeuille supprimé du cloud. La copie locale de secours n’a pas pu être entièrement nettoyée ; vérifiez le stockage du navigateur avant de réutiliser cet appareil.'
+      );
     } catch(error) { alert(error.message); }
   }));
   $('#refresh-prices').addEventListener('click',()=>refreshMarkets(true));
