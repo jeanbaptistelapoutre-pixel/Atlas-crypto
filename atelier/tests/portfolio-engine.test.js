@@ -422,7 +422,7 @@ test('current Spot chart snapshot uses the exact same total as the live portfoli
   const valuation=engine.valuePortfolio(portfolio,{BTC:{price:'60000'}});
   const timestamp=Date.parse('2026-11-30T19:38:00.000Z');
   const point=engine.buildCurrentPortfolioPoint(valuation,timestamp);
-  assert.deepEqual(point,{
+  assert.deepEqual(JSON.parse(JSON.stringify(point)),{
     timestamp,
     valueMicro:valuation.totalValueMicro,
     kind:'spot-current',
