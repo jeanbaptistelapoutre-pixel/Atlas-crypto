@@ -70,9 +70,23 @@
   function clear() {
     // Persist the tombstone first: if removeItem is blocked after a successful
     // cloud deletion, a stale local portfolio must not be migrated back later.
-    localStorage.setItem(deletionMarkerKey(),'1');
-    localStorage.removeItem(currentKey);
-    lastLoadIssue=null;
+    let markerWritten=false;
+    try {
+      localStorage.setItem(deletionMarkerKey(),'1');
+      markerWritten=true;
+    } catch {
+      // Quota exhaustion can block setItem while removeItem would still free
+      // space. Always attempt the actual deletion independently.
+    }
+    try {
+      localStorage.removeItem(currentKey);
+      lastLoadIssue=null;
+    } catch(error) {
+      if(!markerWritten) {
+        throw new Error('La copie locale n’a pas pu être supprimée et son marqueur de suppression n’a pas pu être enregistré. Vérifiez le stockage du navigateur.');
+      }
+      throw error;
+    }
   }
   function parseBackup(text) {
     if(typeof text!=='string'||text.length>5_000_000)throw new Error('Le fichier de sauvegarde est trop volumineux ou invalide.');
