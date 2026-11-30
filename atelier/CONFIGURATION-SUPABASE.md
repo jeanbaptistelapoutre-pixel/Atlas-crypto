@@ -1,18 +1,18 @@
 # Configuration Supabase — Atelier Atlas
 
-Dernière vérification : 30 novembre 2026.
+Dernière mise à jour : 30 novembre 2026. Les contrôles Supabase en lecture seule ci-dessous datent du 29 novembre 2026, sauf mention contraire.
 
 ## État confirmé
 
 La PR #12 a été fusionnée en squash le 30 novembre 2026. Le HEAD actuel de `main` est `51307d0d1005e5fb7bfe2d25949d06bb1140268c`, avec le déploiement Vercel Production `dpl_CfsB6ggTR27Y2xAZ9qQuxxPDQm6Q` en état `READY`. Les livraisons précédentes #7, #8, #9, #10, #13 et #14 sont également fusionnées.
 
-Les projets Supabase atelier-atlas-dev (clddyqyewsimspmizlnc) et atelier-atlas-prod (ymouldtdcifoojhgjcox) sont tous deux ACTIVE_HEALTHY, en région Paris (eu-west-3), sous PostgreSQL 17.12.
+Dernier contrôle de santé Supabase documenté le 29 novembre 2026 : les projets atelier-atlas-dev (clddyqyewsimspmizlnc) et atelier-atlas-prod (ymouldtdcifoojhgjcox) étaient tous deux ACTIVE_HEALTHY, en région Paris (eu-west-3), sous PostgreSQL 17.12.
 
 La recette Auth Production et la sauvegarde cloud initiale ont été effectuées. Les comptages en lecture seule du 29 novembre montrent :
 - DEV : 2 comptes Auth, 2 profils et 2 portefeuilles spot-main.
 - PROD : 1 compte Auth, 1 profil et 1 portefeuille spot-main (version 2).
 
-Le dernier contrôle HTTP documenté avant la fusion de la PR #12 (après la livraison #14) a confirmé HTTP 200 pour /, /atelier/, /laboratoire-bitcoin.html et /api/atelier-config. Après la fusion #12, Vercel confirme le déploiement Production `READY` et aucun Runtime error n'a été détecté dans la fenêtre de 30 minutes observée ; les quatre codes HTTP n'ont pas été contrôlés une seconde fois après cette dernière fusion. L'API est conçue pour renvoyer uniquement l'URL et la clé Publishable du projet Production, avec `cache-control: no-store`.
+Le dernier contrôle HTTP documenté avant la fusion de la PR #12 (après la livraison #14) a confirmé HTTP 200 pour /, /atelier/, /laboratoire-bitcoin.html et /api/atelier-config. Après la fusion #12, Vercel confirme le déploiement Production `READY`. Le contrôle Runtime effectué immédiatement après ce passage à READY n'a retourné aucune erreur, mais cette vérification très précoce ne constitue pas une observation prolongée de stabilité ; les quatre codes HTTP n'ont pas été contrôlés une seconde fois après cette dernière fusion. L'API est conçue pour renvoyer uniquement l'URL et la clé Publishable du projet Production, avec `cache-control: no-store`.
 
 La confirmation e-mail reste activée. Le SMTP intégré Supabase est encore utilisé pour les essais ; il n'est pas adapté à une ouverture publique des inscriptions. Aucun SMTP personnalisé avec domaine d'envoi vérifié n'est configuré.
 
@@ -172,7 +172,7 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 - CI PR #12 sur le HEAD Preview `f75a66b75076418fa8eb85484d66fdc8bc7aa768` : exécution #61 réussie, 90 tests, 0 échec ; syntaxe JavaScript et `git diff --check` validés.
 - CI après fusion sur `main` : workflow push terminé avec succès, 90 tests, 0 échec ; syntaxe JavaScript et `git diff --check` validés.
 - Preview finale de la PR #12 : READY, `https://atlas-crypto-5d1humh9v-jeanbaptistelapoutre-6483.vercel.app/atelier/`, cible Supabase DEV configurée par variables Preview propres à la branche.
-- Contrôle Vercel après livraison : aucune erreur Runtime détectée sur la fenêtre de 30 minutes observée ; aucun log Runtime error/fatal associé au déploiement n'a été trouvé.
+- Contrôle Runtime Vercel effectué immédiatement après le passage du déploiement à READY : aucun Runtime error/fatal n'a été retourné. Le contrôle ayant eu lieu quelques secondes après le déploiement, il ne constitue pas une observation prolongée de stabilité.
 
 La PR #12 est fermée et fusionnée. Les fichiers d'interface de son correctif graphique ont été conservés après synchronisation ; les changements récents importés de `main` concernaient le stockage local, ses tests et la documentation.
 
