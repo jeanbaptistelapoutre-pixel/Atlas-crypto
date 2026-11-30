@@ -522,6 +522,7 @@ test('current Spot chart snapshot is withheld for incomplete valuations or inval
   assert.equal(engine.buildCurrentPortfolioPoint({complete:false,totalValueMicro:'10000000000'},Date.now()),null);
   assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:null},Date.now()),null);
   assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'10000000000'},'not-a-date'),null);
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'10000000000'},Date.now()+60_000),null);
   assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'0'},Date.now()),null);
 });
 
@@ -549,4 +550,5 @@ test('current benchmark Spot point rejects zero, malformed prices, capital and t
   assert.equal(engine.buildCurrentBenchmarkPoint('0','40000','50000',timestamp),null);
   assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','invalid','50000',timestamp),null);
   assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','50000','invalid'),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','50000',timestamp+60_000),null);
 });
