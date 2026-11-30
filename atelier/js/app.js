@@ -91,13 +91,16 @@
   function renderMode() {
     setupPanel.hidden = Boolean(portfolio);
     dashboard.hidden = !portfolio;
-    const storageIssue=store.getLoadIssue();
+    const localStorageIssue=store.getLoadIssue();
+    const cloudStorageIssue=window.AtlasCloudPortfolioStore?.getState?.().localCopyWarning||null;
+    const storageIssue=localStorageIssue||cloudStorageIssue;
     const storageUnavailable=store.isStorageUnavailable?.()===true;
     $('#storage-warning').hidden=!storageIssue;
     $('#storage-warning-text').textContent=storageIssue||'';
     // Corrupt local data must be recovered explicitly. An unavailable local
     // backup is only a warning: the cloud portfolio can still be created/used.
-    $('#setup-form').hidden=Boolean(storageIssue&&!storageUnavailable);
+    // Cloud initialization can also report a failed best-effort copy cleanup.
+    $('#setup-form').hidden=Boolean(localStorageIssue&&!storageUnavailable);
     if (portfolio) renderDashboard();
   }
 
