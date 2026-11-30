@@ -4,7 +4,7 @@ Dernière mise à jour : 30 novembre 2026. Les contrôles Supabase en lecture se
 
 ## État confirmé
 
-La PR #15 de synchronisation documentaire a été fusionnée le 30 novembre 2026. Le HEAD actuel de `main` est `ca7b49b46ad2099e833e9fe7165329e322c9efdc`, avec le déploiement Vercel Production `dpl_9EZzwkCujAiajfTewDNjpHPsRKmB` en état `READY`. Les livraisons applicatives #7, #9, #10, #12 et #14, ainsi que les PR documentaires #8 et #13, sont fusionnées.
+La PR #15 de synchronisation documentaire a été fusionnée le 30 novembre 2026. Après deux commits de nettoyage (ajout puis retrait d'un fichier de migration DEV qui n'aurait pas dû viser `main`), le HEAD actuel est `c2c5004a03464d451d2d1cf67fc8e08aa600709f`. La comparaison du contenu de `main` avant/après nettoyage ne signale aucun fichier modifié ; le fichier temporaire n'existe plus sur `main`. Le déploiement Vercel Production `dpl_v888KpBiy5ytDAj98VS8g85NAUGi` est `READY`. Les routes `/`, `/atelier/` et `/api/atelier-config` ont répondu HTTP 200 ; l'API renvoie le projet Supabase Production et sa clé Publishable officielle.
 
 Dernier contrôle de santé Supabase documenté le 29 novembre 2026 : les projets atelier-atlas-dev (clddyqyewsimspmizlnc) et atelier-atlas-prod (ymouldtdcifoojhgjcox) étaient tous deux ACTIVE_HEALTHY, en région Paris (eu-west-3), sous PostgreSQL 17.12.
 
@@ -183,7 +183,7 @@ Deux comptes de test distincts ont été créés et confirmés. Les contrôles a
 - détection des conflits de version et rejet d'une version obsolète ;
 - nettoyage des données temporaires de test.
 
-Le contrôle SQL en lecture seule du 29 novembre retrouve 2 comptes Auth, 2 profils et 2 portefeuilles spot-main.
+Le contrôle SQL en lecture seule du 29 novembre retrouvait 2 comptes Auth, 2 profils et 2 portefeuilles spot-main. Après la migration de validation et le test utilisateur sur la Preview DEV, les contrôles du 30 novembre confirment 2 portefeuilles valides sur 2, 0 portefeuille invalide, 10 transactions au total et aucune ligne temporaire de test. L'utilisateur a confirmé la connexion, la sauvegarde cloud d'une opération fictive et sa persistance après actualisation.
 
 ### Production (PROD)
 
@@ -193,20 +193,21 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 
 ### Vercel et qualité
 
-- Déploiement Production après fusion de la PR #12 : `dpl_CfsB6ggTR27Y2xAZ9qQuxxPDQm6Q`, état `READY`, branche `main`, commit `51307d0d1005e5fb7bfe2d25949d06bb1140268c`.
+- Production après nettoyage de `main` : commit `c2c5004a03464d451d2d1cf67fc8e08aa600709f`, déploiement `dpl_v888KpBiy5ytDAj98VS8g85NAUGi`, état `READY`. Le delta net de fichiers par rapport au HEAD précédent `ca7b49b...` est vide ; le fichier de migration DEV temporairement commité a été supprimé avant le déploiement final.
+- Vérification post-nettoyage : `/`, `/atelier/` et `/api/atelier-config` répondent HTTP 200. La configuration Production correspond exactement au projet Supabase `atelier-atlas-prod` et à sa clé Publishable officielle.
 - PR #9 : correctif de limitation des requêtes historiques Binance après HTTP 418/429, fusionné et déployé.
 - PR #10 : récupération de l'interface après erreurs Supabase/réseau pendant la déconnexion, fusionnée et déployée.
 - PR #13 : synchronisation documentaire après les correctifs Binance et Auth, fusionnée.
 - PR #14 : initialisation cloud maintenue lorsque `localStorage` est bloqué, fusionnée et déployée.
 - PR #12 : graphique de performance et maturité des données, fusionnée le 30 novembre 2026 par squash dans le commit `51307d0d1005e5fb7bfe2d25949d06bb1140268c`.
-- CI PR #12 sur le HEAD Preview `f75a66b75076418fa8eb85484d66fdc8bc7aa768` : exécution #61 réussie, 90 tests, 0 échec ; syntaxe JavaScript et `git diff --check` validés.
-- CI après fusion sur `main` : workflow push terminé avec succès, 90 tests, 0 échec ; syntaxe JavaScript et `git diff --check` validés.
-- Preview finale de la PR #12 : READY, `https://atlas-crypto-5d1humh9v-jeanbaptistelapoutre-6483.vercel.app/atelier/`, cible Supabase DEV configurée par variables Preview propres à la branche.
-- Contrôle Runtime Vercel effectué immédiatement après le passage du déploiement à READY : aucun Runtime error/fatal n'a été retourné. Le contrôle ayant eu lieu quelques secondes après le déploiement, il ne constitue pas une observation prolongée de stabilité.
+- PR #16 : validation comptable serveur, toujours ouverte et non fusionnée à cette mise à jour ; les deux migrations de cette PR sont appliquées uniquement sur DEV.
+- CI PR #16, exécution #70 sur le HEAD `e9f1493338d8b71596ad3344628a4b892ac54d6c` : succès, 90 tests, 0 échec ; syntaxe JavaScript et `git diff --check` validés.
+- Preview courante PR #16 : READY, `https://atlas-crypto-pqab2yaho-jeanbaptistelapoutre-6483.vercel.app/atelier/`. `/api/atelier-config` répond 200 et pointe vers le projet Supabase DEV.
+- La Preview a également été testée par l'utilisateur : connexion, opération virtuelle, sauvegarde cloud et persistance après actualisation confirmées.
 
-La PR #12 est fermée et fusionnée. Les fichiers d'interface de son correctif graphique ont été conservés après synchronisation ; les changements récents importés de `main` concernaient le stockage local, ses tests et la documentation.
+La migration de validation comptable est versionnée dans la PR #16 et appliquée uniquement sur DEV. Production conserve ses trois migrations initiales. Aucun schéma, aucune fonction RPC, aucune donnée utilisateur et aucune variable Supabase/Vercel Production n'ont été modifiés par ces migrations.
 
-La recette visuelle desktop/mobile avait été confirmée sur le code d'interface avant synchronisation. La synchronisation n'a pas modifié ces fichiers ; aucune nouvelle inspection visuelle complète n'a été effectuée après synchronisation. La CI valide les tests automatisés mais ne remplace pas une recette manuelle complète du portefeuille Spot.
+La CI valide les tests automatisés ; elle ne remplace pas une recette manuelle exhaustive de tous les scénarios du portefeuille Spot.
 
 ## 6. Étapes restantes avant ouverture publique
 
@@ -214,7 +215,7 @@ Les PR #7, #8, #9, #10, #13, #14 et #12 sont fusionnées. Les priorités restant
 
 Priorités de consolidation :
 
-1. **Finaliser la validation comptable côté serveur sur DEV** : la migration `20261130163811` est appliquée et les tests SQL ont réussi sur les deux portefeuilles DEV existants et sur les cas valides/invalides. Il reste à faire la revue finale du diff et la validation fonctionnelle de sauvegarde sur la Preview. La livraison SQL Production demeure une décision et une opération distinctes.
+1. **Validation comptable côté serveur sur DEV — terminée** : les migrations `20261130163811` et `20261130165535` sont appliquées ; la fonction interne est `STABLE`, son accès est interdit aux rôles navigateur, et les tests SQL positifs/négatifs ainsi que l'intégration de la RPC réussissent. Les portefeuilles existants sont valides et le parcours utilisateur sur Preview est confirmé. La migration Production reste une décision et une opération distinctes.
 2. **Effectuer le contrôle final de lecture du portefeuille Production après la livraison du 30 novembre** : connexion au compte existant, chargement des positions et de l'historique, sans achat, vente, suppression ni import destructif.
 3. **Poursuivre l'audit ciblé du portefeuille Spot** : données absentes ou périmées, cas limites de frais et quantités, expiration de session, erreurs réseau/Supabase, accessibilité clavier, responsive et messages d'erreur. Ne pas répéter les recettes déjà documentées sans motif technique.
 4. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les cours et l'historique Binance sont encore demandés depuis le navigateur et le verrou local ne coordonne pas les appareils partageant une IP.
@@ -259,6 +260,7 @@ Ces alertes ne constituent pas une autorisation à assouplir RLS ou les privilè
 - `supabase/migrations/20261129001000_harden_rls_event_trigger_acl.sql`
 - `supabase/migrations/20261130163811_harden_portfolio_accounting_validation.sql` (DEV uniquement à ce stade)
 - `supabase/migrations/20261130165535_correct_portfolio_validator_volatility.sql` (DEV uniquement à ce stade)
+- `supabase/migrations/20261130165535_correct_portfolio_validator_volatility.sql`
 - `supabase/tests/portfolio_validation.sql`
 - `atelier/CLOUD-PORTFOLIO-MIGRATION.md`
 - [Supabase — Event Triggers](https://supabase.com/docs/guides/database/postgres/event-triggers)
