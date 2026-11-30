@@ -405,8 +405,9 @@
     const dateLabel=isSpot
       ?(point.stale?'Dernière valorisation disponible · cours en cache':'Dernière valorisation Spot reçue')
       :dateText+' · clôture UTC';
-    const dateDetail=isSpot?dateText:dateLabel;
-    tooltip.innerHTML='<div class="chart-tooltip-date">'+fmt.escapeHtml(dateLabel)+'</div><div class="chart-tooltip-date chart-tooltip-subdate">'+fmt.escapeHtml(dateDetail)+'</div>'+rows.join('')+
+    const dateDetail=isSpot?dateText+' · heure locale':'';
+    tooltip.innerHTML='<div class="chart-tooltip-date">'+fmt.escapeHtml(dateLabel)+'</div>'+
+      (dateDetail?'<div class="chart-tooltip-date chart-tooltip-subdate">'+fmt.escapeHtml(dateDetail)+'</div>':'')+rows.join('')+
       '<div class="chart-tooltip-change '+changeClass+'">Évolution depuis la création : '+(changePct===null?'—':fmt.escapeHtml(fmt.formatPct(changePct)))+'</div>';
     tooltip.hidden=false;
 
@@ -964,11 +965,31 @@
   function exportTrackRecordCsv() {
     if(!historyPoints.length)return;
     const portfolioByTime=new Map(historyPoints.map(point=>[point.timestamp,point.valueMicro]));
+    const pointTypes=new Map(historyPoints.map(point=>[point.timestamp,point.kind==='start'?'Capital initial':'Clôture UTC']));
     const btcByTime=new Map((historyBenchmarks.BTC?.points||[]).map(point=>[point.timestamp,point.valueMicro]));
     const ethByTime=new Map((historyBenchmarks.ETH?.points||[]).map(point=>[point.timestamp,point.valueMicro]));
+    const latestDaily=historyPoints.filter(point=>point.kind==='daily-close').at(-1);
+    if(currentSpotSnapshot&&latestDaily&&currentSpotSnapshot.timestamp>latestDaily.timestamp) {
+      portfolioByTime.set(currentSpotSnapshot.timestamp,currentSpotSnapshot.valueMicro);
+      pointTypes.set(currentSpotSnapshot.timestamp,currentSpotSnapshot.stale?'Instantané Spot · cours en cache':'Instantané Spot');
+      for(const symbol of ['BTC','ETH']) {
+        const reference=historyBenchmarks[symbol];
+        const market=marketBySymbol[symbol];
+        if(!reference?.basePrice||!market?.price)continue;
+        try {
+          const basePrice=engine.parseUnits(reference.basePrice,8);
+          const currentPrice=engine.parseUnits(market.price,8);
+          if(basePrice>0n&&currentPrice>0n) {
+            const value=(BigInt(portfolio.initialCapitalMicro)*currentPrice)/basePrice;
+            (symbol==='BTC'?btcByTime:ethByTime).set(currentSpotSnapshot.timestamp,value.toString());
+          }
+        } catch {}
+      }
+    }
     const timestamps=[...new Set([...portfolioByTime.keys(),...btcByTime.keys(),...ethByTime.keys()])].sort((a,b)=>a-b);
     const rows=[[
-      'Date UTC',
+      'Date et heure',
+      'Type de point',
       'Portefeuille Atlas (USDC)',
       'Benchmark BTC · achat-conservation (USDC)',
       'Benchmark ETH · achat-conservation (USDC)',
@@ -985,6 +1006,7 @@
       }
       rows.push([
         new Date(timestamp).toISOString(),
+        pointTypes.get(timestamp)||'Benchmark UTC',
         portfolioValue===undefined?'':engine.unitsToString(portfolioValue,6,6),
         btcByTime.has(timestamp)?engine.unitsToString(btcByTime.get(timestamp),6,6):'',
         ethByTime.has(timestamp)?engine.unitsToString(ethByTime.get(timestamp),6,6):'',
