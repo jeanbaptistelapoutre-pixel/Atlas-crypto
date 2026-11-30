@@ -129,7 +129,7 @@ set search_path = ''
 as $function$
 declare
   v_now timestamptz := pg_catalog.clock_timestamp();
-  v_row record;
+  v_lease_token uuid;
   v_retry_at timestamptz;
   v_wait_ms bigint;
 begin
@@ -145,12 +145,12 @@ begin
      and (s.lease_until is null or s.lease_until <= v_now)
      and (s.blocked_until is null or s.blocked_until <= v_now)
      and s.next_allowed_at <= v_now
-  returning s.lease_token into v_row;
+  returning s.lease_token into v_lease_token;
 
   if found then
     return pg_catalog.jsonb_build_object(
       'acquired', true,
-      'token', v_row.lease_token,
+      'token', v_lease_token,
       'retryAfterMs', 0
     );
   end if;
@@ -167,7 +167,7 @@ begin
 
   v_wait_ms := greatest(
     250::bigint,
-    ceil(pg_catalog.extract(epoch from (v_retry_at - v_now)) * 1000)::bigint
+    ceil(pg_catalog.date_part('epoch', v_retry_at - v_now) * 1000)::bigint
   );
 
   return pg_catalog.jsonb_build_object(
