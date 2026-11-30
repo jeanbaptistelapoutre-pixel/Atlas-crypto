@@ -337,9 +337,14 @@
     if(historyPoints.some(point=>point.kind==='daily-close'))renderPerformancePanel();
   }
 
+  function historyRangeLatestTimestamp() {
+    const latestHistory=historyPoints[historyPoints.length-1]?.timestamp||0;
+    return Math.max(latestHistory,currentSpotSnapshot?.timestamp||0);
+  }
+
   function visibleHistoryPoints() {
     if(historyRange==='all'||!historyPoints.length)return historyPoints;
-    const latest=historyPoints[historyPoints.length-1].timestamp;
+    const latest=historyRangeLatestTimestamp();
     const cutoff=latest-Number(historyRange)*86400000;
     const filtered=historyPoints.filter(point=>point.timestamp>=cutoff);
     return filtered.length?filtered:[historyPoints[historyPoints.length-1]];
@@ -348,7 +353,7 @@
   function visibleBenchmarkPoints(points) {
     if(!points?.length||!historyPoints.length)return [];
     if(historyRange==='all')return points;
-    const latest=historyPoints[historyPoints.length-1].timestamp;
+    const latest=historyRangeLatestTimestamp();
     const cutoff=latest-Number(historyRange)*86400000;
     return points.filter(point=>point.timestamp>=cutoff&&point.timestamp<=latest);
   }
