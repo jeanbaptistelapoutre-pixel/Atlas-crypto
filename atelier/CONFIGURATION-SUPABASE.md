@@ -57,11 +57,17 @@ Les trois variables Preview sont présentes et limitées à cette branche :
 - `ATLAS_SUPABASE_PUBLISHABLE_KEY` → clé Publishable DEV ;
 - `ATLAS_SUPABASE_ENV` → `development`.
 
-Dernière Preview intégrant le positionnement du tooltip et les comparaisons facultatives (déploiement `dpl_8m43gCXqxnLNzwyGRTGXAacUihJP`, commit `2e71f8e04182db1172d344f257249d608a5d61c1`, état READY) :
+Dernière Preview intégrant le point de valorisation Spot, les benchmarks facultatifs et le cercle de répartition interactif : à créer sur le HEAD `8b099cd484a4a0fc085ffa1684d8b096b9579edc` après validation CI. Elle remplacera le lien de la Preview précédente.
 
-`https://atlas-crypto-h4b8ns3ln-jeanbaptistelapoutre-6483.vercel.app/atelier/`
+Cette version ajoute :
+- un instantané Spot issu exactement de la même valorisation que le tableau de bord, relié à la dernière clôture UTC par un trait en pointillés ;
+- un tooltip horodaté qui indique la même valeur totale que le tableau de bord et le P&L depuis le capital initial ; l'instantané signale explicitement les cours en cache ;
+- les séries de comparaison BTC/ETH, elles aussi prolongées par un instantané Spot lorsqu'elles sont activées ;
+- un export CSV du track record qui distingue capital initial, clôtures UTC et instantané Spot ;
+- une palette de couleurs distinctes pour USDC et les huit actifs ;
+- une répartition interactive : survol, toucher, clic et clavier mettent en évidence une portion et affichent quantité, valeur et poids.
 
-Les contrôles HTTP de `/api/atelier-config`, `/atelier/`, `/atelier/js/app.js` et `/atelier/atelier.css` répondent 200. La configuration expose uniquement `url` et `publishableKey`, pointe vers le projet Supabase DEV et les trois variables restent limitées à la branche Preview. L'HTML et le JavaScript contiennent les boutons BTC/ETH, le tooltip, l'interaction souris/tactile et la navigation clavier. La recette visuelle authentifiée du nouveau comportement reste à effectuer.
+Les contrôles automatisés valident 86 tests JavaScript, 0 échec, la syntaxe, `deno check` et `git diff --check`. Les contrôles visuels HTTP et le parcours authentifié resteront à confirmer sur le nouveau déploiement Preview.
 
 ### Production — projet actif et déployé
 
@@ -239,9 +245,12 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 - PR #16 : validation comptable serveur, fusionnée le 30 novembre dans `44b232d3b7e2baa51bcdf167d7ecebcd22056a09`. Le validateur comptable est livré sur DEV uniquement ; Production conserve sa fonction de sauvegarde précédente.
 - Branche `feat/market-data-edge-cache` : développement du proxy/cache serveur de marché. Elle est à jour sur le HEAD Production initial `44b232d3b7e2baa51bcdf167d7ecebcd22056a09`, sans retard sur `main`.
 - Supabase DEV : Edge Function `market-data`, version 4, état ACTIVE, `verify_jwt=true`. La version 4 intègre l'attente bornée et raisonnée du verrou partagé ; les cooldowns 418/429 restent respectés et ne sont jamais contournés. Elle n'a pas été déployée en Production.
-- PR #18 : ouverte en brouillon contre `main`, sans fusion. Elle contient également l'évolution UX du track record : courbe Atlas seule par défaut, comparateurs BTC et ETH facultatifs et indépendants, statistiques de benchmark affichées à la demande, curseur vertical et tooltip au survol/toucher, navigation clavier.
-- CI GitHub Actions #120 sur le commit `bec450427b931606f4e12746be1d34575c6cbb4b` : succès ; 84 tests réussis, 0 échec ; syntaxe, `deno check` et `git diff --check` validés.
-- Preview chart interaction : `/api/atelier-config`, `/atelier/` et `/atelier/js/app.js` renvoient tous HTTP 200. Les variables restent strictement limitées à la Preview DEV. Le rendu et les interactions authentifiés restent à valider manuellement.
+- PR #18 : ouverte en brouillon contre `main`, sans fusion. Elle contient le proxy/cache de marché, les benchmarks facultatifs, le point de valorisation Spot actuel et le graphique interactif, ainsi qu'une répartition des actifs aux couleurs distinctes et interactive.
+- CI GitHub Actions #153 sur le commit `8b099cd484a4a0fc085ffa1684d8b096b9579edc` : succès ; 86 tests réussis, 0 échec ; syntaxe JavaScript, `deno check supabase/functions/market-data/index.ts` et `git diff --check` validés.
+- Test unitaire ajouté : le point Spot du graphique doit reprendre exactement `totalValueMicro` de `valuePortfolio` ; les valorisations incomplètes, nulles ou horodatées de façon invalide ne produisent aucun point.
+- Le track record distingue désormais les clôtures UTC des instantanés Spot. Le tooltip courant reprend exactement la valeur du tableau de bord et son évolution depuis le capital initial ; si les cours sont en cache, cela est signalé.
+- Le CSV du track record inclut une ligne d'instantané Spot typée et les valeurs des benchmarks Spot, sans inventer de clôtures intermédiaires.
+- Les contrôles structurels HTML/CSS/JS de la répartition confirment une palette dédiée et des commandes accessibles au survol, au toucher, au clic et au clavier ; la recette visuelle réelle reste à valider sur Preview.
 - Migrations DEV/Production : DEV possède huit migrations ; Production conserve trois migrations. Les migrations `20261130173907`, `20261130182138` et `20261130185629` sont appliquées uniquement sur DEV.
 - Diagnostic des captures utilisateur : les huit tickers Spot s'affichent correctement ; l'historique répond avec le message de contention. Les logs Edge montrent des appels authentifiés qui prennent environ 1,2 à 2,1 secondes. Le premier mécanisme d'attente ne sondait que pendant environ 800 ms, ce qui était trop court lorsque les appels ticker/history se chevauchaient. Le dernier état SQL contrôlé ne présentait ni bail actif, ni cooldown, et le dernier statut amont était HTTP 200 : aucun indice d'un blocage 418/429 pendant cette observation.
 - Correctif : la RPC `market_data_acquire_upstream_slot` expose maintenant la raison de contention. La fonction Edge attend jusqu'à 5 secondes pour un bail ou un intervalle normal, mais retourne immédiatement en cas de cooldown 418/429.
@@ -263,7 +272,7 @@ Priorités de consolidation :
 1. **Validation comptable côté serveur sur DEV — terminée** : les migrations `20261130163811` et `20261130165535` sont appliquées ; la fonction interne est `STABLE`, son accès est interdit aux rôles navigateur, et les tests SQL positifs/négatifs ainsi que l'intégration de la RPC réussissent. Les portefeuilles existants sont valides et le parcours utilisateur sur Preview est confirmé. La migration Production reste une décision et une opération distinctes.
 2. **Effectuer le contrôle final de lecture du portefeuille Production après la livraison du 30 novembre** : connexion au compte existant, chargement des positions et de l'historique, sans achat, vente, suppression ni import destructif.
 3. **Poursuivre l'audit ciblé du portefeuille Spot** : données absentes ou périmées, cas limites de frais et quantités, expiration de session, erreurs réseau/Supabase, accessibilité clavier, responsive et messages d'erreur. Ne pas répéter les recettes déjà documentées sans motif technique.
-4. **Terminer la recette interactive du track record sur DEV** : la capture du 30 novembre confirme que l'historique de performance se charge et affiche deux clôtures complètes après le correctif de contention. La Preview actuelle affiche désormais la courbe Atlas seule par défaut et propose les comparaisons BTC/ETH à la demande, avec tooltip souris/tactile et navigation clavier. Il reste à vérifier visuellement ces interactions avec un compte DEV, puis le cache chaud et les appels simultanés. Les tests de cooldown 418/429 et l'isolation DEV sont déjà contrôlés. Le code Production reste inchangé tant que cette recette n'est pas terminée.
+4. **Terminer la recette visuelle de la valorisation et du track record sur DEV** : la dernière version de la branche ajoute un point Spot exact (même total que le tableau de bord), une liaison en pointillés depuis la dernière clôture UTC, un tooltip cohérent avec le P&L depuis la création et un CSV explicitant ce type de point. Les comparaisons BTC/ETH restent facultatives. La répartition devient multicolore et sélectionnable pour afficher quantité, valeur et poids. Il reste à déployer cette dernière version sur Preview, puis à vérifier les interactions réelles souris/tactiles/clavier, la cohérence du point Spot, le cache chaud et les appels simultanés. Les tests de cooldown 418/429 et l'isolation DEV sont déjà contrôlés. Le code Production reste inchangé tant que cette recette n'est pas terminée.
 5. **Configurer un SMTP personnalisé** avec domaine d'envoi vérifié avant ouverture publique des inscriptions. Garder la confirmation e-mail activée et tester confirmation ainsi que récupération de mot de passe.
 6. **Réexaminer les protections Auth et la confidentialité** : protection contre les mots de passe compromis selon le plan, politique de confidentialité et conservation des données.
 7. **Vérifier la protection de la branche `main`** et rendre la CI obligatoire avant fusion si le plan et les paramètres du dépôt le permettent.
