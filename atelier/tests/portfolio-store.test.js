@@ -271,6 +271,34 @@ test('serializes simultaneous legacy backup claims across tabs so only one accou
   assert.equal(tabB.store.load(),null);
 });
 
+
+test('a later account selection cancels a stale legacy migration waiting for the inter-tab lock',async()=>{
+  const accountA='11111111-1111-4111-8111-111111111111';
+  const accountB='22222222-2222-4222-8222-222222222222';
+  const legacyKey='atlas-atelier-portfolio-v1';
+  const ownerKey=legacyKey+':legacy-owner';
+  const accountAKey=legacyKey+':'+accountA;
+  const accountBKey=legacyKey+':'+accountB;
+  const base=loadStore();
+  const raw=JSON.stringify(base.engine.createPortfolio('2500'));
+  const sharedValues=new Map([[legacyKey,raw]]);
+  const locks=createLockManager();
+  let releaseBlock;
+  const blocker=locks.request('atlas-portfolio-legacy-migration-v1',{mode:'exclusive'},()=>new Promise(resolve=>{releaseBlock=resolve;}));
+  await Promise.resolve();
+  const loaded=loadStore({values:sharedValues,locks});
+
+  const openingA=loaded.store.setUser(accountA);
+  const openingB=loaded.store.setUser(accountB);
+  releaseBlock();
+  await Promise.all([blocker,openingA,openingB]);
+
+  assert.equal(sharedValues.get(ownerKey),accountB,'the latest selected account obtains the migration lock');
+  assert.equal(sharedValues.has(accountAKey),false,'a stale waiting account cannot claim the legacy backup');
+  assert.equal(sharedValues.get(accountBKey),raw);
+  assert.equal(loaded.store.getStorageKey(),accountBKey);
+});
+
 test('does not auto-migrate a legacy backup when inter-tab locks are unavailable',async()=>{
   const account='11111111-1111-4111-8111-111111111111';
   const legacyKey='atlas-atelier-portfolio-v1';
