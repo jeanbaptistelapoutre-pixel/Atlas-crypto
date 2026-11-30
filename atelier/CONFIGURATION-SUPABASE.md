@@ -4,7 +4,7 @@ Dernière mise à jour : 30 novembre 2026. Les contrôles Supabase en lecture se
 
 ## État confirmé
 
-La PR #15 de synchronisation documentaire a été fusionnée le 30 novembre 2026. Après deux commits de nettoyage (ajout puis retrait d'un fichier de migration DEV qui n'aurait pas dû viser `main`), le HEAD actuel est `c2c5004a03464d451d2d1cf67fc8e08aa600709f`. La comparaison du contenu de `main` avant/après nettoyage ne signale aucun fichier modifié ; le fichier temporaire n'existe plus sur `main`. Le déploiement Vercel Production `dpl_v888KpBiy5ytDAj98VS8g85NAUGi` est `READY`. Les routes `/`, `/atelier/` et `/api/atelier-config` ont répondu HTTP 200 ; l'API renvoie le projet Supabase Production et sa clé Publishable officielle.
+La PR #16 (validation comptable serveur) a été fusionnée le 30 novembre 2026. Le HEAD actuel de `main` est `44b232d3b7e2baa51bcdf167d7ecebcd22056a09` et le déploiement Vercel Production `dpl_2gJzZWBVYodvi7Dxsstg2E6Koxb8` est `READY`. La CI #74 de `main` a réussi, avec les tests JavaScript, la syntaxe et `git diff --check`. Le service de marché centralisé décrit dans cette mise à jour est encore en cours de construction sur une branche Preview séparée ; il n'est pas intégré à `main` ni déployé en Production.
 
 Dernier contrôle de santé Supabase documenté le 29 novembre 2026 : les projets atelier-atlas-dev (clddyqyewsimspmizlnc) et atelier-atlas-prod (ymouldtdcifoojhgjcox) étaient tous deux ACTIVE_HEALTHY, en région Paris (eu-west-3), sous PostgreSQL 17.12.
 
@@ -91,7 +91,7 @@ Ne jamais commiter `.env.local`. Ne pas utiliser de clé secrète.
 
 ## 4. Migrations, schéma et historique
 
-Cinq migrations sont désormais versionnées dans la branche de validation ; les deux dernières concernent le renforcement comptable et la quatrième ainsi que la cinquième ont été appliquées uniquement sur DEV :
+Sept migrations sont désormais versionnées sur la branche de développement. Les quatre premières concernent le profil, le portefeuille cloud et le renforcement comptable. Les sixième et septième ajoutent le cache et le verrou de marché partagé ; les quatre dernières ont été appliquées uniquement sur DEV :
 
 1. `supabase/migrations/20261128230000_profiles.sql`
    - crée `public.profiles` ;
@@ -122,7 +122,19 @@ Cinq migrations sont désormais versionnées dans la branche de validation ; les
    - déclare `private.validate_portfolio_payload(jsonb)` `STABLE` plutôt que `IMMUTABLE`, car le validateur utilise `pg_catalog.to_char(timestamp without time zone, text)`, que PostgreSQL classe `STABLE` ;
    - conserve le même corps de fonction, le même `search_path` vide et les mêmes privilèges.
 
-Le script de tests SQL associé est `supabase/tests/portfolio_validation.sql`. Il vérifie des portefeuilles valides, des altérations comptables, la volatilité `STABLE`, l'inaccessibilité du schéma `private` aux rôles navigateur et la persistance RPC, puis contrôle que les portefeuilles DEV déjà présents passent le nouveau validateur.
+6. `supabase/migrations/20261130173907_shared_market_data_cache.sql` — DEV uniquement
+   - crée les tables privées `private.market_data_cache` et `private.market_data_request_state` ;
+   - stocke les cours groupés et les clôtures journalières avec dates d'expiration et durée de conservation des données périmées ;
+   - ajoute les RPC de cache et de réservation/libération d'un créneau amont ;
+   - révoque les accès SQL des rôles navigateur et réserve l'exécution des RPC à `service_role`.
+
+7. `supabase/migrations/20261130182138_weighted_market_data_gate.sql` — DEV uniquement
+   - remplace la signature de `market_data_release_upstream_slot` pour accepter un intervalle minimal d'appel dépendant du poids de la requête ;
+   - permet au lot des huit tickers d'utiliser un intervalle plus conservateur que la récupération d'une série de clôtures ;
+   - conserve le verrou global et le backoff partagé sur HTTP 418/429 ;
+   - garde l'exécution de cette RPC réservée à `service_role`.
+
+Le script `supabase/tests/portfolio_validation.sql` couvre le journal comptable. Le script `supabase/tests/market_data_cache.sql` couvre les droits des RPC de cache, l'aller-retour cache lecture/écriture et le cycle de vie du verrou pondéré. Il vérifie des portefeuilles valides, des altérations comptables, la volatilité `STABLE`, l'inaccessibilité du schéma `private` aux rôles navigateur et la persistance RPC, puis contrôle que les portefeuilles DEV déjà présents passent le nouveau validateur.
 
 ### État du schéma observé le 29 novembre
 
@@ -139,13 +151,15 @@ Les trois RPC publiques restent SECURITY DEFINER de façon intentionnelle. Elles
 
 Sur DEV, la quatrième migration ajoute `private.validate_portfolio_payload(jsonb)`, une fonction interne SECURITY INVOKER, également avec `search_path` vide. Le schéma `private` n'accorde pas USAGE à `anon` ou `authenticated`, et la fonction n'accorde EXECUTE qu'à son propriétaire PostgreSQL. La RPC `save_my_portfolio`, exécutée dans son contexte SECURITY DEFINER existant, appelle ce validateur. L'interface Data API publique ne reçoit donc pas un nouvel endpoint d'écriture ou de lecture direct.
 
-La nouvelle migration n'est pas encore appliquée en Production. La fonction `save_my_portfolio` de Production conserve donc sa version précédente jusqu'à une livraison SQL Production distincte et validée.
+Les migrations six et sept ajoutent un cache partagé et un état de réservation amont dans `private`. Les quatre RPC `market_data_cache_read`, `market_data_cache_write`, `market_data_acquire_upstream_slot` et `market_data_release_upstream_slot` sont des points d'entrée réservés à `service_role` ; `anon` et `authenticated` n'ont ni USAGE sur `private`, ni EXECUTE sur ces RPC. La fonction Edge `market-data` authentifie l'utilisateur, utilise la clé serveur uniquement côté Edge et passe par ces RPC. Le navigateur n'accède jamais directement aux tables privées.
+
+Ces deux migrations et la fonction Edge `market-data` sont DEV uniquement. Production conserve ses trois migrations initiales et n'a ni ces tables, ni ces RPC, ni cette fonction Edge tant qu'une livraison distincte n'a pas été revue et approuvée.
 
 Les vérifications de privilèges confirment que anon ne peut pas exécuter ces RPC et que les rôles navigateur n'ont pas de droit SQL SELECT direct sur user_portfolios. Le rôle authenticated peut appeler les RPC, ce qui explique l'avertissement Security Advisor associé aux fonctions SECURITY DEFINER.
 
 ### Historique des migrations — séparation DEV / Production
 
-Les trois premières migrations restent communes aux deux projets. Les quatrième et cinquième sont volontairement appliquées uniquement sur DEV à ce stade :
+Les trois premières migrations restent communes aux deux projets. Les quatrième à septième sont volontairement appliquées uniquement sur DEV à ce stade :
 
 | Version | Nom | atelier-atlas-dev | atelier-atlas-prod |
 |---|---|---|---|
@@ -154,8 +168,10 @@ Les trois premières migrations restent communes aux deux projets. Les quatrièm
 | 20261129001000 | harden_rls_event_trigger_acl | appliquée | appliquée |
 | 20261130163811 | harden_portfolio_accounting_validation | **appliquée et testée** | **non appliquée** |
 | 20261130165535 | correct_portfolio_validator_volatility | **appliquée et testée** | **non appliquée** |
+| 20261130173907 | shared_market_data_cache | **appliquée et testée** | **non appliquée** |
+| 20261130182138 | weighted_market_data_gate | **appliquée et testée** | **non appliquée** |
 
-Le contrôle Supabase `list_migrations` effectué le 30 novembre confirme cinq versions dans DEV et trois dans Production. Cet écart est intentionnel : il permet de valider la nouvelle intégrité comptable sans modifier la base Production.
+Le contrôle Supabase `list_migrations` effectué le 30 novembre confirme sept versions dans DEV et trois dans Production. Cet écart est intentionnel : il permet de valider l'intégrité comptable et l'infrastructure de marché sans modifier la base Production.
 
 La migration `20261130163811` a été exécutée sur DEV via l'outil de migration Supabase, puis `20261130165535` a corrigé sa volatilité déclarée en `STABLE`. Le script SQL `supabase/tests/portfolio_validation.sql` a ensuite été exécuté sans erreur :
 - cas valides : portefeuille vide, achat, portefeuille historique sans `feeBps` sur les transactions et vente partielle ;
@@ -165,7 +181,7 @@ La migration `20261130163811` a été exécutée sur DEV via l'outil de migratio
 
 Le test d'intégration utilise une clé dédiée `validation-rpc-test-20261130`, crée puis supprime son propre portefeuille au sein du bloc de test. Le contrôle SQL réalisé après exécution confirme qu'aucune ligne de test ne subsiste et que les 2 portefeuilles existants et leurs 9 transactions sont inchangés. Le script contrôle désormais aussi que la fonction est `STABLE` et que les rôles `anon` et `authenticated` n'ont ni `USAGE` sur `private` ni `EXECUTE` sur le validateur.
 
-Ne pas rejouer les trois anciennes migrations ni lancer `migration repair` pour aligner artificiellement les historiques. Ne pas appliquer les quatrième et cinquième migrations en Production dans le cadre de cette PR. Toute livraison Production fera l'objet d'une décision distincte, après revue du diff, validation fonctionnelle sur Preview DEV et contrôle des prérequis.
+Ne pas rejouer les anciennes migrations ni lancer `migration repair` pour aligner artificiellement les historiques. Ne pas appliquer les migrations quatre à sept en Production dans le cadre de cette branche. Toute livraison Production fera l'objet d'une décision distincte, après revue du diff, validation fonctionnelle sur Preview DEV et contrôle des prérequis.
 
 ### Déclencheur technique RLS
 
@@ -200,10 +216,14 @@ Cela confirme le fonctionnement initial de la sauvegarde cloud en Production ; c
 - PR #13 : synchronisation documentaire après les correctifs Binance et Auth, fusionnée.
 - PR #14 : initialisation cloud maintenue lorsque `localStorage` est bloqué, fusionnée et déployée.
 - PR #12 : graphique de performance et maturité des données, fusionnée le 30 novembre 2026 par squash dans le commit `51307d0d1005e5fb7bfe2d25949d06bb1140268c`.
-- PR #16 : validation comptable serveur, toujours ouverte et non fusionnée à cette mise à jour ; les deux migrations de cette PR sont appliquées uniquement sur DEV.
-- CI PR #16, exécution #70 sur le HEAD `e9f1493338d8b71596ad3344628a4b892ac54d6c` : succès, 90 tests, 0 échec ; syntaxe JavaScript et `git diff --check` validés.
-- Preview courante PR #16 : READY, `https://atlas-crypto-pqab2yaho-jeanbaptistelapoutre-6483.vercel.app/atelier/`. `/api/atelier-config` répond 200 et pointe vers le projet Supabase DEV.
-- La Preview a également été testée par l'utilisateur : connexion, opération virtuelle, sauvegarde cloud et persistance après actualisation confirmées.
+- PR #16 : validation comptable serveur, fusionnée le 30 novembre dans `44b232d3b7e2baa51bcdf167d7ecebcd22056a09`. Le validateur comptable est livré sur DEV uniquement ; Production conserve sa fonction de sauvegarde précédente.
+- Branche `feat/market-data-edge-cache` : développement du proxy/cache serveur de marché. Elle est à jour sur le HEAD Production initial `44b232d3b7e2baa51bcdf167d7ecebcd22056a09`, sans retard sur `main`.
+- Supabase DEV : Edge Function `market-data`, version 2, état ACTIVE, `verify_jwt=true`. Elle n'a pas été déployée en Production. Son invocation authentifiée en navigateur reste à valider sur la Preview de cette branche.
+- Migrations DEV/Production : DEV possède sept migrations ; Production conserve trois migrations. Les migrations `20261130173907` et `20261130182138` sont appliquées et testées uniquement sur DEV.
+- GitHub Actions, exécution #100 sur le commit `9fc019e340af7880abe6fd6e8017bc5e5cf9d424` : succès ; tests JavaScript, syntaxe, `deno check` de l'Edge Function et `git diff --check` validés.
+- Tests SQL `supabase/tests/market_data_cache.sql` : succès dans une transaction annulée ; aucune ligne de cache ne subsiste. Les rôles `anon` et `authenticated` n'ont pas accès aux RPC serveur ; `service_role` possède les droits nécessaires.
+- Les variables Vercel Preview `ATLAS_SUPABASE_URL`, `ATLAS_SUPABASE_PUBLISHABLE_KEY` et `ATLAS_SUPABASE_ENV=development` sont ciblées explicitement sur la branche `feat/market-data-edge-cache`. Aucune variable Production n'a été modifiée.
+- La Preview de cette nouvelle branche est à générer sur le dernier commit après synchronisation de la fonction Edge et des documents ; aucune recette navigateur n'est déclarée terminée à ce stade.
 
 La migration de validation comptable est versionnée dans la PR #16 et appliquée uniquement sur DEV. Production conserve ses trois migrations initiales. Aucun schéma, aucune fonction RPC, aucune donnée utilisateur et aucune variable Supabase/Vercel Production n'ont été modifiés par ces migrations.
 
@@ -218,7 +238,7 @@ Priorités de consolidation :
 1. **Validation comptable côté serveur sur DEV — terminée** : les migrations `20261130163811` et `20261130165535` sont appliquées ; la fonction interne est `STABLE`, son accès est interdit aux rôles navigateur, et les tests SQL positifs/négatifs ainsi que l'intégration de la RPC réussissent. Les portefeuilles existants sont valides et le parcours utilisateur sur Preview est confirmé. La migration Production reste une décision et une opération distinctes.
 2. **Effectuer le contrôle final de lecture du portefeuille Production après la livraison du 30 novembre** : connexion au compte existant, chargement des positions et de l'historique, sans achat, vente, suppression ni import destructif.
 3. **Poursuivre l'audit ciblé du portefeuille Spot** : données absentes ou périmées, cas limites de frais et quantités, expiration de session, erreurs réseau/Supabase, accessibilité clavier, responsive et messages d'erreur. Ne pas répéter les recettes déjà documentées sans motif technique.
-4. **Préparer un proxy/cache marché côté serveur** et une limitation centralisée avant une montée en charge : les cours et l'historique Binance sont encore demandés depuis le navigateur et le verrou local ne coordonne pas les appareils partageant une IP.
+4. **Finaliser et valider le proxy/cache marché côté serveur sur DEV** : la fonction Edge authentifiée, le cache Postgres partagé et le verrou global pondéré sont implémentés. Il reste à redéployer la dernière version de la fonction, vérifier la Preview avec un compte DEV et tester cache hit/miss, historique, concurrence et reprise après erreurs 418/429. Le code de Production continue d'utiliser les appels navigateur tant qu'une livraison distincte n'est pas validée.
 5. **Configurer un SMTP personnalisé** avec domaine d'envoi vérifié avant ouverture publique des inscriptions. Garder la confirmation e-mail activée et tester confirmation ainsi que récupération de mot de passe.
 6. **Réexaminer les protections Auth et la confidentialité** : protection contre les mots de passe compromis selon le plan, politique de confidentialité et conservation des données.
 7. **Vérifier la protection de la branche `main`** et rendre la CI obligatoire avant fusion si le plan et les paramètres du dépôt le permettent.
@@ -260,7 +280,11 @@ Ces alertes ne constituent pas une autorisation à assouplir RLS ou les privilè
 - `supabase/migrations/20261129001000_harden_rls_event_trigger_acl.sql`
 - `supabase/migrations/20261130163811_harden_portfolio_accounting_validation.sql` (DEV uniquement à ce stade)
 - `supabase/migrations/20261130165535_correct_portfolio_validator_volatility.sql` (DEV uniquement à ce stade)
+- `supabase/migrations/20261130173907_shared_market_data_cache.sql` (DEV uniquement à ce stade)
+- `supabase/migrations/20261130182138_weighted_market_data_gate.sql` (DEV uniquement à ce stade)
+- `supabase/functions/market-data/index.ts` (Edge Function DEV uniquement)
 - `supabase/tests/portfolio_validation.sql`
+- `supabase/tests/market_data_cache.sql`
 - `atelier/CLOUD-PORTFOLIO-MIGRATION.md`
 - [Supabase — Event Triggers](https://supabase.com/docs/guides/database/postgres/event-triggers)
 - [Supabase — Password security](https://supabase.com/docs/guides/auth/password-security)
