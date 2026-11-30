@@ -452,7 +452,10 @@ async function getTickers(force: boolean): Promise<Response> {
       return { items: datedItems, updatedAt: fetchedAt };
     }, 2_000, async () => {
       const latest = await readCache(key);
-      if (!cacheFresh(latest)) return null;
+      const initialFetchedAt = entry?.fetchedAt ?? "";
+      const latestFetchedAt = latest?.fetchedAt ?? "";
+      const newerThanObserved = !force || !initialFetchedAt || latestFetchedAt !== initialFetchedAt;
+      if (!newerThanObserved || !cacheFresh(latest)) return null;
       const latestItems = latest ? validateCachedTickers(latest.payload, latest.fetchedAt) : null;
       return latest && latestItems
         ? { items: latestItems, updatedAt: latest.fetchedAt }
