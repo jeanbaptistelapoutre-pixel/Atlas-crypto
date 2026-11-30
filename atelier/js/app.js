@@ -15,6 +15,11 @@
   let historyInfo = null;
   let historyPoints = [];
   let historyBenchmarks = {BTC:[],ETH:[]};
+  let historyComparisons = {BTC:false,ETH:false};
+  let historyChartInteraction = null;
+  let historyChartPinned = false;
+  let historyChartPointerActive = false;
+  let historyChartSelectedIndex = -1;
   let historyRange = '30';
   let historyBusy = false;
   let historyRefreshQueued = false;
@@ -240,6 +245,96 @@
     return points.filter(point=>point.timestamp>=cutoff&&point.timestamp<=latest);
   }
 
+  function clearHistoryChartSelection() {
+    const tooltip=$('#performance-chart-tooltip');
+    const crosshair=$('#history-chart-crosshair');
+    if(tooltip)tooltip.hidden=true;
+    if(crosshair)crosshair.style.display='none';
+    historyChartSelectedIndex=-1;
+  }
+
+  function renderHistoryChartSelection(index) {
+    const state=historyChartInteraction;
+    if(!state||!state.portfolioPoints.length)return;
+    const selectedIndex=Math.max(0,Math.min(state.portfolioPoints.length-1,index));
+    const point=state.portfolioPoints[selectedIndex];
+    const x=state.xAt(point.timestamp);
+    const value=Number(BigInt(point.valueMicro))/1e6;
+    const y=state.yAt(value);
+    const svg=$('#performance-chart');
+    const wrap=$('.performance-chart-wrap');
+    const tooltip=$('#performance-chart-tooltip');
+    const crosshair=$('#history-chart-crosshair');
+    if(!svg||!wrap||!tooltip||!crosshair)return;
+
+    const vertical=crosshair.querySelector('#history-chart-crosshair-line');
+    const atlasDot=crosshair.querySelector('[data-crosshair-series="portfolio"]');
+    if(vertical){vertical.setAttribute('x1',x.toFixed(2));vertical.setAttribute('x2',x.toFixed(2));}
+    if(atlasDot){atlasDot.setAttribute('cx',x.toFixed(2));atlasDot.setAttribute('cy',y.toFixed(2));atlasDot.style.display='';}
+
+    const rows=['<div class="chart-tooltip-row atlas"><span>Portefeuille Atlas</span><strong>'+fmt.escapeHtml(fmt.formatUsdc(point.valueMicro))+'</strong></div>'];
+    for(const symbol of ['BTC','ETH']) {
+      const dot=crosshair.querySelector('[data-crosshair-series="'+symbol.toLowerCase()+'"]');
+      const benchmark=state.benchmarkByTime[symbol].get(point.timestamp);
+      if(dot) {
+        if(historyComparisons[symbol]&&benchmark!==undefined) {
+          const benchmarkY=state.yAt(Number(BigInt(benchmark))/1e6);
+          dot.setAttribute('cx',x.toFixed(2));dot.setAttribute('cy',benchmarkY.toFixed(2));dot.style.display='';
+        } else dot.style.display='none';
+      }
+      if(historyComparisons[symbol]&&benchmark!==undefined) {
+        const name=symbol==='BTC'?'Bitcoin':'Ethereum';
+        rows.push('<div class="chart-tooltip-row '+symbol.toLowerCase()+'"><span>'+name+' · achat-conservation</span><strong>'+fmt.escapeHtml(fmt.formatUsdc(benchmark))+'</strong></div>');
+      }
+    }
+    const firstValue=Number(BigInt(state.portfolioPoints[0].valueMicro));
+    const changePct=firstValue>0?(Number(BigInt(point.valueMicro))/firstValue-1)*100:null;
+    const changeClass=changePct===null?'':changePct>0?'positive':changePct<0?'negative':'';
+    const dateText=state.dateFormatter.format(new Date(point.timestamp));
+    tooltip.innerHTML='<div class="chart-tooltip-date">'+fmt.escapeHtml(dateText)+' · clôture UTC</div>'+rows.join('')+
+      '<div class="chart-tooltip-change '+changeClass+'">Évolution depuis la première clôture : '+(changePct===null?'—':fmt.escapeHtml(fmt.formatPct(changePct)))+'</div>';
+    tooltip.hidden=false;
+
+    const svgRect=svg.getBoundingClientRect();
+    const wrapRect=wrap.getBoundingClientRect();
+    const screenX=svgRect.left+x/state.width*svgRect.width;
+    const screenY=svgRect.top+y/state.height*svgRect.height;
+    const localX=screenX-wrapRect.left+wrap.scrollLeft;
+    const localY=screenY-wrapRect.top+wrap.scrollTop;
+    const minLeft=wrap.scrollLeft+8;
+    const maxLeft=Math.max(minLeft,wrap.scrollLeft+wrap.clientWidth-tooltip.offsetWidth-8);
+    let left=localX+14;
+    if(left>maxLeft)left=localX-tooltip.offsetWidth-14;
+    left=Math.max(minLeft,Math.min(left,maxLeft));
+    const minTop=wrap.scrollTop+8;
+    const maxTop=Math.max(minTop,wrap.scrollTop+wrap.clientHeight-tooltip.offsetHeight-8);
+    let top=localY-tooltip.offsetHeight-14;
+    if(top<minTop)top=localY+14;
+    top=Math.max(minTop,Math.min(top,maxTop));
+    tooltip.style.left=Math.round(left)+'px';
+    tooltip.style.top=Math.round(top)+'px';
+    historyChartSelectedIndex=selectedIndex;
+  }
+
+  function selectHistoryChartAt(clientX) {
+    const state=historyChartInteraction;
+    const svg=$('#performance-chart');
+    if(!state||!svg)return false;
+    const rect=svg.getBoundingClientRect();
+    if(!rect.width)return false;
+    const viewX=(clientX-rect.left)/rect.width*state.width;
+    if(viewX<state.left||viewX>state.width-state.right)return false;
+    const ratio=(viewX-state.left)/state.plotWidth;
+    const targetTime=state.firstTimestamp+ratio*(state.lastTimestamp-state.firstTimestamp);
+    let nearestIndex=0,nearestDistance=Infinity;
+    state.portfolioPoints.forEach((point,index)=>{
+      const distance=Math.abs(point.timestamp-targetTime);
+      if(distance<nearestDistance){nearestDistance=distance;nearestIndex=index;}
+    });
+    renderHistoryChartSelection(nearestIndex);
+    return true;
+  }
+
   function formatSeriesReturn(points) {
     if(!points||points.length<2)return null;
     const first=Number(BigInt(points[0].valueMicro));
@@ -293,9 +388,17 @@
     chartState.hidden=!hasDailyClose||hasTwoDailyCloses;
     chartWrap.hidden=!hasTwoDailyCloses;
     $('#export-track-record').disabled=!historyPoints.some(point=>point.kind==='daily-close');
-    const legendAvailability={portfolio:hasTwoDailyCloses,btc:hasTwoDailyCloses&&visibleBtc.length>=2,eth:hasTwoDailyCloses&&visibleEth.length>=2};
-    document.querySelectorAll('[data-legend-series]').forEach(item=>{
-      item.hidden=!legendAvailability[item.dataset.legendSeries];
+    const legendAvailability={BTC:hasTwoDailyCloses&&visibleBtc.length>=2,ETH:hasTwoDailyCloses&&visibleEth.length>=2};
+    document.querySelectorAll('[data-toggle-series]').forEach(button=>{
+      const symbol=button.dataset.toggleSeries;
+      const available=Boolean(legendAvailability[symbol]);
+      button.hidden=!available;
+      button.disabled=!available;
+      button.setAttribute('aria-pressed',String(Boolean(historyComparisons[symbol])));
+    });
+    document.querySelectorAll('[data-benchmark-stat]').forEach(card=>{
+      const symbol=card.dataset.benchmarkStat.toUpperCase();
+      card.hidden=!historyComparisons[symbol]||!legendAvailability[symbol];
     });
     document.querySelectorAll('[data-history-range]').forEach(button=>{
       const active=button.dataset.historyRange===historyRange;
@@ -303,6 +406,7 @@
       button.setAttribute('aria-pressed',String(active));
     });
     if(!hasDailyClose) {
+      historyChartInteraction=null;historyChartPinned=false;clearHistoryChartSelection();
       $('#history-points').textContent='0';
       $('#history-return').textContent='—';
       $('#history-return').className='';
@@ -331,9 +435,18 @@
       return;
     }
 
-    const commonBenchmarkDates=new Set(visibleBtc.map(point=>point.timestamp));
+    const selectedBenchmarks=[
+      {symbol:'BTC',label:'Bitcoin',points:visibleBtc},
+      {symbol:'ETH',label:'Ethereum',points:visibleEth}
+    ].filter(item=>historyComparisons[item.symbol]&&item.points.length>=2);
+    const commonBenchmarkDates=new Set(visibleDaily.map(point=>point.timestamp));
+    selectedBenchmarks.forEach(item=>{
+      const dates=new Set(item.points.map(point=>point.timestamp));
+      for(const timestamp of commonBenchmarkDates)if(!dates.has(timestamp))commonBenchmarkDates.delete(timestamp);
+    });
     const comparablePortfolio=visibleDaily.filter(point=>commonBenchmarkDates.has(point.timestamp));
-    const hasComparableWindow=comparablePortfolio.length>=2&&visibleBtc.length>=2&&visibleEth.length>=2;
+    const hasComparableWindow=selectedBenchmarks.length>0&&comparablePortfolio.length>=2;
+    const comparisonNames=selectedBenchmarks.map(item=>item.label).join(' et ');
     const returnPoints=hasComparableWindow?comparablePortfolio:visibleDaily;
     const summary=engine.summarizeDailyPerformance(returnPoints);
     const periodReturn=summary.periodReturnPct;
@@ -346,15 +459,18 @@
     const preciseRangeLabel=historyRange==='all'&&hasComparableWindow&&!historyInfo?.truncated
       ?'Depuis la première clôture UTC commune'
       :rangeLabel;
-    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · portefeuille Atlas comparé aux dates communes BTC/ETH':' · valeur totale du portefeuille Atlas')+(periodReturn===null?' · deux clôtures complètes requises':'');
+    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · dates UTC communes avec '+comparisonNames:' · valeur totale du portefeuille Atlas')+(periodReturn===null?' · deux clôtures complètes requises':'');
     $('#history-points').textContent=String(visibleDaily.length);
 
     const drawdownAvailable=summary.maxDrawdownPct!==null;
     $('#history-drawdown').textContent=drawdownAvailable?fmt.formatPct(summary.maxDrawdownPct):'—';
     $('#history-drawdown').className=drawdownAvailable&&summary.maxDrawdownPct<0?'negative':'';
-    $('#history-drawdown-label').textContent=drawdownAvailable?(hasComparableWindow?'Même période que le rendement':'Sur les clôtures journalières affichées'):'Deux clôtures complètes requises';
-    renderBenchmarkReturn('#benchmark-btc-return',visibleBtc);
-    renderBenchmarkReturn('#benchmark-eth-return',visibleEth);
+    $('#history-drawdown-label').textContent=drawdownAvailable?(hasComparableWindow?'Même période UTC que '+comparisonNames:'Sur les clôtures journalières affichées'):'Deux clôtures complètes requises';
+    if(historyComparisons.BTC&&visibleBtc.length>=2)renderBenchmarkReturn('#benchmark-btc-return',visibleBtc);
+    if(historyComparisons.ETH&&visibleEth.length>=2)renderBenchmarkReturn('#benchmark-eth-return',visibleEth);
+    $('#history-method-note').textContent=selectedBenchmarks.length
+      ?'Atlas : valeur totale du portefeuille (liquidités et positions). '+selectedBenchmarks.map(item=>item.label+' : simulation d’un capital initial investi à 100 % au premier cours de clôture UTC commun, puis conservé.').join(' ')
+      :'La courbe Atlas représente la valeur totale du portefeuille (liquidités et positions). Les comparaisons BTC et ETH restent masquées tant que vous ne les activez pas.';
 
     if(!hasTwoDailyCloses) {
       svg.innerHTML='';
@@ -362,9 +478,9 @@
       chartState.querySelector('p').textContent='La série Atlas représente la valeur totale du portefeuille à chaque clôture journalière. Aucun segment intermédiaire n’est inventé entre deux observations.';
     } else {
       const series=[
-        {points:visibleDaily,lineClass:'chart-line',pointClass:'chart-last-point',label:'Portefeuille Atlas'},
-        {points:visibleBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc',label:'Bitcoin · achat-conservation'},
-        {points:visibleEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth',label:'Ethereum · achat-conservation'}
+        {symbol:'portfolio',points:visibleDaily,lineClass:'chart-line',pointClass:'chart-last-point',label:'Portefeuille Atlas'},
+        ...(historyComparisons.BTC?[{symbol:'btc',points:visibleBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc',label:'Bitcoin · achat-conservation'}]:[]),
+        ...(historyComparisons.ETH?[{symbol:'eth',points:visibleEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth',label:'Ethereum · achat-conservation'}]:[])
       ].filter(item=>item.points.length>=2);
       const allPoints=series.flatMap(item=>item.points);
       const firstTimestamp=visibleDaily[0].timestamp;
@@ -420,6 +536,16 @@
         chart+='<path d="'+area+'" fill="url(#atelier-history-fill)"/>';
       }
       const tooltipDateFormatter=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeZone:'UTC'});
+      historyChartInteraction={
+        portfolioPoints:visibleDaily,
+        benchmarkByTime:{
+          BTC:new Map(visibleBtc.map(point=>[point.timestamp,point.valueMicro])),
+          ETH:new Map(visibleEth.map(point=>[point.timestamp,point.valueMicro]))
+        },
+        width,height,left,right,top,bottom,plotWidth,plotHeight,firstTimestamp,lastTimestamp,xAt,yAt,
+        dateFormatter:tooltipDateFormatter
+      };
+      historyChartPinned=false;historyChartPointerActive=false;clearHistoryChartSelection();
       for(const item of series) {
         const linePath=pathFor(item.points);
         const latest=item.points[item.points.length-1];
@@ -432,15 +558,20 @@
         }).join('');
         chart+='<circle cx="'+xAt(latest.timestamp).toFixed(2)+'" cy="'+yAt(Number(BigInt(latest.valueMicro))/1e6).toFixed(2)+'" r="4" class="'+item.pointClass+'"/>';
       }
+      chart+='<rect x="'+left+'" y="'+top+'" width="'+plotWidth+'" height="'+plotHeight+'" class="chart-interaction-surface"/>';
+      chart+='<g id="history-chart-crosshair" class="chart-crosshair" style="display:none" aria-hidden="true"><line id="history-chart-crosshair-line" x1="0" x2="0" y1="'+top+'" y2="'+(top+plotHeight)+'" class="chart-crosshair-line"/><circle data-crosshair-series="portfolio" r="6" class="chart-crosshair-point"/>'+
+        (historyComparisons.BTC&&visibleBtc.length>=2?'<circle data-crosshair-series="btc" r="5" class="chart-crosshair-point-btc"/>':'')+
+        (historyComparisons.ETH&&visibleEth.length>=2?'<circle data-crosshair-series="eth" r="5" class="chart-crosshair-point-eth"/>':'')+
+        '</g>';
       svg.innerHTML=chart+dates;
-      svg.setAttribute('aria-label','Valeur du portefeuille Atlas et benchmarks achat-conservation BTC/ETH aux clôtures journalières UTC, en USDC.');
+      svg.setAttribute('aria-label','Graphique interactif de la valeur totale du portefeuille Atlas'+(selectedBenchmarks.length?' avec comparaison '+comparisonNames:'')+' aux clôtures journalières UTC, en USDC.');
     }
 
     const notices=[];
     if(historyInfo?.truncated)notices.push('Affichage limité aux 1 000 dernières clôtures journalières.');
     if(historyInfo?.errors?.length)notices.push('Données historiques manquantes pour '+historyInfo.errors.map(item=>item.symbol).join(', ')+'. Certains jours peuvent être absents.');
     if(!notices.length)notices.push('La courbe Atlas est reconstruite à partir des transactions et des clôtures Binance Spot UTC.');
-    notices.push('Benchmarks : achat-conservation fictif du capital initial au premier cours de clôture UTC complet commun disponible après création du portefeuille. Le rendement Atlas et les benchmarks sont comparés sur les mêmes clôtures UTC.');
+    if(selectedBenchmarks.length)notices.push('Comparaison : achat-conservation fictif du capital initial au premier cours de clôture UTC commun disponible. Le portefeuille et les benchmarks sont comparés sur les mêmes dates.');
     notices.push('Une interruption de courbe signale une clôture manquante : aucun point ni rendement n’est interpolé.');
     if(historyInfo?.updatedAt)notices.push('Dernière réception de données : '+fmt.formatDate(historyInfo.updatedAt)+'.');
     else notices.push('Aucune nouvelle réception historique confirmée.');
@@ -823,6 +954,53 @@
   }));
   $('#refresh-prices').addEventListener('click',()=>refreshMarkets(true));
   $('#refresh-history').addEventListener('click',()=>refreshPerformanceHistory(true));
+  document.querySelectorAll('[data-toggle-series]').forEach(button=>button.addEventListener('click',()=>{
+    const symbol=button.dataset.toggleSeries;
+    if(!['BTC','ETH'].includes(symbol))return;
+    historyComparisons[symbol]=!historyComparisons[symbol];
+    renderPerformancePanel();
+  }));
+  const historyChartSvg=$('#performance-chart');
+  historyChartSvg.addEventListener('pointermove',event=>{
+    if(event.pointerType==='touch'||event.pointerType==='pen') {
+      if(!historyChartPointerActive)return;
+    } else historyChartPinned=false;
+    const found=selectHistoryChartAt(event.clientX);
+    if(!found&&!historyChartPinned)clearHistoryChartSelection();
+  });
+  historyChartSvg.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='touch'||event.pointerType==='pen') {
+      historyChartPointerActive=true;historyChartPinned=true;
+      try{historyChartSvg.setPointerCapture(event.pointerId);}catch{}
+      selectHistoryChartAt(event.clientX);
+    }
+  });
+  historyChartSvg.addEventListener('pointerup',event=>{
+    if(event.pointerType==='touch'||event.pointerType==='pen') {
+      historyChartPointerActive=false;historyChartPinned=true;
+    }
+  });
+  historyChartSvg.addEventListener('pointercancel',()=>{
+    historyChartPointerActive=false;
+  });
+  historyChartSvg.addEventListener('pointerleave',()=>{
+    if(!historyChartPinned)clearHistoryChartSelection();
+  });
+  historyChartSvg.addEventListener('keydown',event=>{
+    if(event.key==='Escape') {
+      historyChartPinned=false;clearHistoryChartSelection();return;
+    }
+    if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+    if(!historyChartInteraction?.portfolioPoints?.length)return;
+    event.preventDefault();historyChartPinned=true;
+    const next=historyChartSelectedIndex<0?0:historyChartSelectedIndex+(event.key==='ArrowRight'?1:-1);
+    renderHistoryChartSelection(Math.max(0,Math.min(historyChartInteraction.portfolioPoints.length-1,next)));
+  });
+  document.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='touch'&&!historyChartSvg.contains(event.target)) {
+      historyChartPinned=false;clearHistoryChartSelection();
+    }
+  });
   document.querySelectorAll('[data-history-range]').forEach(button=>button.addEventListener('click',()=>{
     historyRange=button.dataset.historyRange;
     renderPerformancePanel();
