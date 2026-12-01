@@ -5,8 +5,8 @@ Atlas Crypto est une ressource francophone gratuite consacrée à la monnaie, Bi
 ## Contenu de l’encyclopédie
 
 - 25 chapitres répartis en 5 grandes parties, avec recherche et filtres.
-- 7 cours approfondis disponibles : chapitres **1, 2, 3, 5, 6, 11 et 12**.
-- Les 18 autres chapitres sont des synthèses introductives à enrichir progressivement.
+- 9 cours approfondis disponibles : chapitres **1, 2, 3, 4, 5, 6, 11, 12 et 13**.
+- Les 16 autres chapitres sont des synthèses introductives à enrichir progressivement.
 - Les cours approfondis comprennent, selon le sujet, des objectifs pédagogiques, un plan de lecture, des explications progressives, des schémas, des exemples, des interactions, un glossaire, des quiz et des sources.
 - `laboratoire-bitcoin.html` propose des démonstrations pédagogiques autour des transactions UTXO, des empreintes, des arbres de Merkle et de la preuve de travail.
 

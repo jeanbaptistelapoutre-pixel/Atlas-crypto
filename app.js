@@ -313,6 +313,34 @@ function atlasGlossaryEntries(chapterNumber, root){
       'Histogramme de volume':['histogramme de volume','barres de volume','volume histogram']
     };
     entries.forEach(entry=>{if(aliases[entry.label])entry.aliases=aliases[entry.label];});
+  } else if(chapterNumber===13){
+    const aliases={
+      'Carnet d’ordres / DOM':["carnet d’ordres","carnet d'ordres","order book","DOM","Depth of Market"],
+      'Bid / Ask':['bid','bids','ask','asks','meilleur bid','meilleur ask'],
+      'Spread':['spread','écart bid-ask','écart acheteur-vendeur'],
+      'Profondeur':['profondeur','profondeur affichée','depth'],
+      'Ordre au marché':['ordre au marché','ordres au marché','market order','market orders'],
+      'Ordre limite':['ordre limite','ordres limites','limit order','limit orders'],
+      'Maker / Taker':['maker','taker'],
+      'Priorité prix-temps':['priorité prix-temps','price-time priority'],
+      'Ordre iceberg':['ordre iceberg','iceberg order'],
+      'Exécution partielle':['exécution partielle','partial fill'],
+      'Tape / Time & Sales':['tape','time & sales','time and sales'],
+      'Côté agressif':['côté agressif','aggressor side','agresseur'],
+      'Footprint':['footprint','volume footprint'],
+      'Imbalance':['imbalance','déséquilibre'],
+      'POC':['POC','Point of Control'],
+      'Delta':['delta','volume delta'],
+      'CVD':['CVD','Cumulative Volume Delta'],
+      'Open Interest (OI)':['open interest','OI','intérêt ouvert'],
+      'Contrat à terme':['contrat à terme','contrats à terme','future','futures'],
+      'Contrat perpétuel':['contrat perpétuel','contrats perpétuels','perpetual','perpetual swap'],
+      'Funding rate':['funding','funding rate','taux de funding','taux de financement'],
+      'Mark price':['mark price','prix de référence'],
+      'Liquidation':['liquidation','liquidations'],
+      'Liquidation map / heatmap':['liquidation map','liquidation heatmap','heatmap','carte de liquidations','cartes de liquidations']
+    };
+    entries.forEach(entry=>{if(aliases[entry.label])entry.aliases=aliases[entry.label];});
   }
   return entries;
 }
