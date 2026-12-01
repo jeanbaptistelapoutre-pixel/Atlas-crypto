@@ -77,15 +77,43 @@ test("TPO counts time blocks, not traded volume", () => {
   assert.notEqual(tpo.find(row => row.price === 100.30).letters.length, visuals.profileLevels.find(row => row.price === 100.30).volume);
 });
 
-test("all four price / Open Interest combinations are represented", () => {
+test("the four synchronized Futures CVD / Open Interest scenarios use signed changes and preserve interpretation limits", () => {
   assert.deepEqual(Object.keys(visuals.oiScenarios).sort(), ["down-down", "down-up", "up-down", "up-up"]);
-  for (const scenario of Object.values(visuals.oiScenarios)) {
-    assert.equal(scenario.price.length, 8);
-    assert.equal(scenario.oi.length, 8);
-    assert.equal(scenario.funding.length, 8);
+  for (const [key, scenario] of Object.entries(visuals.oiScenarios)) {
+    const rows = visuals.computeOISynchronization(key);
+    assert.equal(rows.length, 8);
+    assert.equal(rows[0].deltaOI, scenario.oi[0] - scenario.oiInitial);
+    assert.ok(rows.every(row => Number.isFinite(row.deltaOIPercent)));
+    assert.equal(Math.sign(rows.at(-1).cvd), key.startsWith("up-") ? 1 : -1);
+    assert.equal(Math.sign(rows.at(-1).deltaOI), key.endsWith("-up") ? 1 : -1);
+    assert.match(scenario.interpretation, /compatible/i);
+    assert.match(scenario.interpretation, /ne permet pas|ne révèle pas|ne permet pas de confirmer/i);
   }
+  const svg = visuals.renderOISVG("up-up");
+  for (const label of ["CVD FUTURES", "VARIATION D'OPEN INTEREST", "FUNDING", "T1", "T8"]) {
+    assert.ok(svg.includes(label), "Missing synchronized panel label: " + label);
+  }
+  assert.ok(svg.includes("#20c997"), "positive OI changes should use the trading green");
+  assert.ok(svg.includes("#ff5b73"), "negative OI changes should use the trading red");
 });
 
+test("liquidation heatmap is a time-price matrix with relative model intensity, not liquidation amounts", () => {
+  const heatmap = visuals.computeLiquidationHeatmap();
+  assert.equal(heatmap.times.length, 12);
+  assert.equal(heatmap.levels.length, 17);
+  assert.equal(heatmap.values.length, 17);
+  assert.ok(heatmap.values.every(row => row.length === 12));
+  assert.equal(Math.max(...heatmap.values.flat()), 100);
+  assert.ok(new Set(heatmap.values.flat()).size > 10, "the map should show more than a single uniform intensity");
+  assert.ok(heatmap.values.flat().every(value => value >= 0 && value <= 100));
+  assert.notEqual(visuals.liquidationColor(0), visuals.liquidationColor(100));
+  const svg = visuals.renderLiquidationHeatmapSVG();
+  assert.ok(svg.includes('viewBox="0 0 940 430"'));
+  assert.ok(svg.includes("INTENSITÉ RELATIVE DES ZONES"));
+  assert.ok(svg.includes("Chandeliers superposés"));
+  assert.ok(svg.includes("pas un montant liquidé"));
+  assert.ok(svg.includes("m13x-liq-gradient"));
+});
 
 test("the enhanced lesson integrates all visual panels and keeps the existing order/OI labs", () => {
   const fixture = [
@@ -104,7 +132,7 @@ test("the enhanced lesson integrates all visual panels and keeps the existing or
   const enhanced = visuals.enhanceChapterHtml(fixture);
   for (const id of [
     "m13x-depth-visual", "m13x-tape-visual", "m13x-footprint-visual",
-    "m13x-cvd-visual", "m13x-cvd-scope-chart", "m13x-oi-visual", "m13x-vwap-visual", "m13x-profile-tpo-visual"
+    "m13x-cvd-visual", "m13x-cvd-scope-chart", "m13x-oi-visual", "m13x-liquidation-visual", "m13x-vwap-visual", "m13x-profile-tpo-visual"
   ]) assert.ok(enhanced.includes(`id=\"${id}\"`), `Missing panel ${id}`);
   assert.ok(enhanced.includes('id=\"m13-order-sim\"'));
   assert.ok(enhanced.includes('id=\"m13-oi-lab\"'));
@@ -141,7 +169,7 @@ test("VWAP and Open Interest graphics expose labelled time and price axes", () =
   assert.ok(vwap.includes("100,00"));
   assert.ok(vwap.includes("Nouvelle session"));
   const oi = visuals.renderOISVG("down-up");
-  for (const label of ["T1", "T8", "PRIX DU CONTRAT", "OPEN INTEREST", "FUNDING"]) {
+  for (const label of ["T1", "T8", "PRIX DU CONTRAT", "CVD FUTURES", "VARIATION D'OPEN INTEREST", "FUNDING"]) {
     assert.ok(oi.includes(label), `Missing OI chart label: ${label}`);
   }
 });
@@ -232,7 +260,7 @@ if (fs.existsSync(lessonSourcePath) && fs.existsSync(pageSourcePath)) {
     assert.notEqual(chapter13After, chapter13Before, "chapter 13 should receive the new visual panels");
     for (const id of [
       "m13x-depth-visual", "m13x-tape-visual", "m13x-footprint-visual",
-      "m13x-cvd-visual", "m13x-cvd-scope-chart", "m13x-oi-visual",
+      "m13x-cvd-visual", "m13x-cvd-scope-chart", "m13x-oi-visual", "m13x-liquidation-visual",
       "m13x-vwap-visual", "m13x-profile-tpo-visual"
     ]) assert.ok(chapter13After.includes(`id="${id}"`), `The real course is missing ${id}`);
     assert.ok(chapter13After.includes("id=\"m13-order-sim\""), "the existing order-book simulator must remain");
