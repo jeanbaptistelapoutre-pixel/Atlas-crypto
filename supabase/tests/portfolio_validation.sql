@@ -342,8 +342,8 @@ begin
   v_rpc_result := public.get_my_portfolio(v_test_portfolio_key);
   if v_rpc_result->>'deleted' is distinct from 'true'
     or v_rpc_result->>'version' is distinct from '3'
-    or v_rpc_result ? 'payload' then
-    raise exception 'portfolio validation test failed: get RPC did not return a payload-free deletion tombstone';
+    or v_rpc_result->'payload' is null then
+    raise exception 'portfolio validation test failed: get RPC did not return a compatible deletion tombstone';
   end if;
 
   select p.deleted_at, p.payload
@@ -353,11 +353,12 @@ begin
      and p.portfolio_key = v_test_portfolio_key;
 
   if v_deleted_at is null
-    or v_tombstone_payload <> pg_catalog.jsonb_build_object(
-      'schemaVersion', 1,
-      'transactions', '[]'::jsonb
-    ) then
-    raise exception 'portfolio validation test failed: deleted portfolio payload was not scrubbed';
+    or not private.validate_portfolio_payload(v_tombstone_payload)
+    or v_tombstone_payload->>'initialCapitalMicro' is distinct from '10000000000'
+    or v_tombstone_payload->>'cashMicro' is distinct from '10000000000'
+    or coalesce(pg_catalog.jsonb_array_length(v_tombstone_payload->'transactions'), -1) <> 0
+    or v_rpc_result->'payload' is distinct from v_tombstone_payload then
+    raise exception 'portfolio validation test failed: tombstone was not replaced by a valid sanitized empty placeholder';
   end if;
 
   -- A new explicit save reactivates the tombstone using its returned version.
@@ -388,6 +389,28 @@ begin
     raise exception 'portfolio validation test failed: retry did not acknowledge the committed tombstone without incrementing it';
   end if;
 
+  select p.payload into v_tombstone_payload
+    from public.user_portfolios p
+   where p.user_id = v_user_id and p.portfolio_key = v_test_portfolio_key;
+  if v_rpc_result->'payload' is distinct from v_tombstone_payload
+    or not private.validate_portfolio_payload(v_rpc_result->'payload') then
+    raise exception 'portfolio validation test failed: idempotent retry did not return the existing sanitized tombstone payload';
+  end if;
+
+  -- Legacy clients reset their in-memory version to zero after remove().
+  -- A version-zero save may reactivate a tombstone, but never an active one.
+  v_rpc_result := public.save_my_portfolio(v_empty, 0, v_test_portfolio_key);
+  if v_rpc_result->>'version' is distinct from '6' then
+    raise exception 'portfolio validation test failed: legacy version-zero save did not reactivate the tombstone';
+  end if;
+
+  select p.deleted_at into v_deleted_at
+  from public.user_portfolios p
+  where p.user_id = v_user_id and p.portfolio_key = v_test_portfolio_key;
+  if v_deleted_at is not null then
+    raise exception 'portfolio validation test failed: legacy save left the tombstone marked deleted';
+  end if;
+
   -- Deleting a portfolio that has never been saved to the cloud must still
   -- create a shared tombstone to block stale local-only copies on other devices.
   if exists (
@@ -406,16 +429,18 @@ begin
   v_rpc_result := public.get_my_portfolio(v_empty_delete_key);
   if v_rpc_result->>'deleted' is distinct from 'true'
     or v_rpc_result->>'version' is distinct from '1'
-    or v_rpc_result ? 'payload' then
-    raise exception 'portfolio validation test failed: empty-key deletion tombstone was not returned correctly';
+    or v_rpc_result->'payload' is null
+    or not private.validate_portfolio_payload(v_rpc_result->'payload') then
+    raise exception 'portfolio validation test failed: empty-key deletion tombstone was not returned as a valid legacy-compatible placeholder';
   end if;
 
-  v_rpc_result := public.save_my_portfolio(v_empty, 1, v_empty_delete_key);
+  -- The old client still has expected_version=0 after deleting a never-saved portfolio.
+  v_rpc_result := public.save_my_portfolio(v_empty, 0, v_empty_delete_key);
   if v_rpc_result->>'version' is distinct from '2' then
-    raise exception 'portfolio validation test failed: empty-key tombstone could not be reactivated';
+    raise exception 'portfolio validation test failed: legacy empty-delete tombstone could not be reactivated';
   end if;
 
-  raise notice 'Portfolio accounting validation tests passed; DEV portfolio tombstone, retry, scrub, reactivation and empty-row deletion checks passed.';
+  raise notice 'Portfolio accounting validation tests passed; versioned tombstone, sanitized legacy placeholder, retry, new-client and legacy-client reactivation checks passed.';
 end;
 $tests$;
 
