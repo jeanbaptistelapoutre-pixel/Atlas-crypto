@@ -21,7 +21,7 @@ Il ne doit pas devenir un catalogue d'indicateurs. Le lecteur suit d'abord le pa
 
 ### Promesse au lecteur
 
-À la fin du cours, le lecteur doit pouvoir expliquer comment un carnet d'ordres fonctionne, distinguer les intentions affichées des échanges exécutés, lire un flux de transactions, comprendre la construction d'un footprint et d'un delta, puis identifier ce que l'Open Interest, le funding et les cartes de liquidations apportent — et surtout ce qu'ils ne prouvent pas.
+À la fin du cours, le lecteur doit pouvoir expliquer comment un carnet d'ordres fonctionne, distinguer les intentions affichées des échanges exécutés, lire un flux de transactions, comprendre la construction d'un footprint, d'un delta et d'un CVD, situer ces données avec le Volume Profile, la VWAP et le TPO, puis identifier ce que l'Open Interest, le funding et les cartes de liquidations apportent — et surtout ce qu'ils ne prouvent pas.
 
 ### Objectifs d'apprentissage observables
 
@@ -32,8 +32,9 @@ Le lecteur saura :
 3. Distinguer ordre au marché, ordre limite, liquidité maker et exécution taker, sans supposer que le nom de l'ordre suffit à déterminer son rôle.
 4. Lire une liste de transactions exécutées et expliquer ce que désigne le côté agressif lorsque la source le fournit.
 5. Expliquer comment un footprint, un delta et un CVD sont construits, et pourquoi leur calcul peut varier selon le fournisseur de données.
-6. Définir l'Open Interest et distinguer une création, une clôture et un transfert de positions entre participants.
-7. Expliquer le rôle du funding des contrats perpétuels et distinguer une carte de liquidations estimée d'une liquidation réellement exécutée.
+6. Distinguer Volume Profile, VWAP et TPO : distribution du volume, moyenne pondérée et temps passé à chaque prix.
+7. Définir l'Open Interest et distinguer une création, une clôture et un transfert de positions entre participants.
+8. Expliquer le rôle du funding des contrats perpétuels et distinguer une carte de liquidations estimée d'une liquidation réellement exécutée.
 
 ### Prérequis et limites
 
@@ -211,9 +212,19 @@ Interaction :
 Limites :
 - un delta positif n'est pas une prévision haussière ;
 - un CVD ne représente pas un décompte de personnes ;
+- comparer CVD Spot et CVD multi-venues exige de vérifier l'univers de marchés, les plateformes, les unités, la méthode de classement et l'ancrage ;
 - le classement peut être estimé ;
 - une granularité plus fine peut améliorer la précision locale, mais réduire la profondeur historique disponible ;
 - deux fournisseurs peuvent produire des valeurs différentes à partir de méthodes ou de données distinctes.
+
+### Complément de synthèse — Volume Profile, VWAP et TPO
+
+Ne pas confondre ces représentations avec le carnet ou le footprint :
+- **Volume Profile** : histogramme du volume échangé par niveau de prix sur une plage sélectionnée ; POC pour le niveau de volume maximal, VAH/VAL pour les bornes de la zone de valeur calculée selon un pourcentage paramétrable (souvent 70 % par défaut sur certains outils).
+- **VWAP** : prix moyen pondéré par le volume depuis un ancrage ; les variantes journalière et hebdomadaire couvrent des fenêtres distinctes. La source de prix, la session et le fuseau horaire peuvent influer sur le calcul.
+- **TPO / Market Profile** : répartition du temps passé à chaque niveau, en tranches temporelles ; ce n'est pas une mesure du volume échangé.
+
+Garde-fous : un niveau POC, VAH, VAL ou VWAP est un repère descriptif, pas un support/résistance garanti. Certains Volume Profiles séparent le volume « up/down » à partir de la direction des barres ; cela ne correspond pas nécessairement à un classement réel bid/ask ou achat/vente agressif. Vérifier la méthodologie du fournisseur.
 
 ### Section 7 — Open Interest : combien de contrats restent ouverts ?
 
@@ -293,7 +304,8 @@ Récapitulatif visuel en cinq couches :
 2. **Matching** : règles qui confrontent les ordres.
 3. **Tape** : transactions exécutées.
 4. **Footprint / Delta / CVD** : regroupements et classifications des échanges.
-5. **OI / Funding / Liquidations** : informations propres aux contrats dérivés, à interpréter selon leur méthode et leur périmètre.
+5. **Volume Profile / VWAP / TPO** : contexte de volume, prix moyen pondéré et temps passé par niveau.
+6. **OI / Funding / Liquidations** : informations propres aux contrats dérivés, à interpréter selon leur méthode et leur périmètre.
 
 ---
 
@@ -400,6 +412,10 @@ Définir au premier usage et inclure dans le glossaire contextuel :
 - footprint ;
 - imbalance ;
 - POC (Point of Control) ;
+- Volume Profile ;
+- VAH / VAL (Value Area High / Low) ;
+- VWAP (Volume Weighted Average Price) ;
+- TPO (Time Price Opportunity) ;
 - delta ;
 - CVD (Cumulative Volume Delta) ;
 - Open Interest ;
@@ -429,8 +445,9 @@ Ambiance : terminal de marché pédagogique, mais moins dense qu'un terminal pro
 3. **Tape** : tableau horodaté des transactions avec côté agressif explicitement étiqueté.
 4. **Footprint** : grille prix × volumes classés, avec un POC clairement indiqué.
 5. **Delta / CVD** : petit graphique synchronisé avec le prix et une explication de la méthode.
-6. **Open Interest / Funding** : panneaux séparés du spot, avec un badge textuel « dérivés ».
-7. **Heatmap** : échelle et avertissement « intensité modélisée, pas montants réalisés ».
+6. **Volume Profile / VWAP / TPO** : distinguer histogramme de volume, moyenne pondérée et temps passé par niveau ; afficher les ancrages et unités.
+7. **Open Interest / Funding** : panneaux séparés du spot, avec un badge textuel « dérivés ».
+8. **Heatmap** : échelle et avertissement « intensité modélisée, pas montants réalisés ».
 
 ### Règles d'accessibilité
 
@@ -471,6 +488,12 @@ Les sources servent à vérifier les mécanismes. Les règles propres à un exch
 - Coinbase — [Advanced Trade order types](https://help.coinbase.com/en/coinbase/trading-and-funding/advanced-trade/order-types) : différences entre ordres au marché et limites, exécutions en plusieurs prix et risques de prix.
 - Coinbase — [Trading Rules](https://www.coinbase.com/legal/trading_rules) : exemple documenté d'appariement, de priorité prix-affichage-temps et d'ordres iceberg. À utiliser comme exemple de règles d'une place, non comme standard universel.
 
+### Volume, footprint, profils et VWAP
+
+- TradingView — [Volume Profile indicators: basic concepts](https://fr.tradingview.com/support/solutions/43000502040/) : POC, VAH/VAL, Value Area, méthode d'affectation up/down et paramètres du profil. La page décrit la méthode TradingView, pas une règle universelle.
+- TradingView — [Volume Weighted Average Price (VWAP)](https://www.tradingview.com/support/solutions/43000502018-volume-weighted-average-price-vwap/) : pondération par volume, source de prix et périodes d'ancrage.
+- TradingView — [Time Price Opportunity (TPO) charts explained](https://www.tradingview.com/support/solutions/43000725590-time-price-opportunity-charts-explained/) : construction des profils temporels et tranches de temps.
+
 ### Volume, footprint et delta
 
 - TradingView — [Volume Footprint charts](https://www.tradingview.com/support/solutions/43000726164-volume-footprint-charts-a-complete-guide/) : distribution par niveau de prix, classification des volumes, méthodes fondées sur le côté agressif, le bid/ask ou les mouvements intrabarres, et limites de profondeur des données tick.
@@ -510,7 +533,8 @@ Le chapitre ne sera considéré comme prêt que lorsque les points suivants auro
 - [ ] Chaque terme est introduit après une explication concrète du mécanisme.
 - [ ] Le cours distingue clairement ordres affichés, ordres exécutés et estimations.
 - [ ] Spot, futures à échéance et perpétuels ne sont jamais confondus.
-- [ ] Les limites du côté agressif, du footprint, du delta et du CVD sont expliquées.
+- [ ] Les limites du côté agressif, du footprint, du delta et du CVD sont expliquées, y compris les différences de périmètre entre CVD Spot et multi-venues.
+- [ ] Volume Profile, VWAP et TPO sont distingués et leurs paramètres sont explicités.
 - [ ] L'OI n'est jamais présenté comme une mesure de biais net long/short.
 - [ ] Le funding n'est pas présenté comme un signal directionnel autonome.
 - [ ] Les cartes de liquidations sont explicitement qualifiées d'estimations lorsqu'elles sont modélisées.
@@ -541,6 +565,6 @@ Le chapitre ne sera considéré comme prêt que lorsque les points suivants auro
 
 Le chapitre 13 sera une leçon progressive qui suit un ordre unique :
 
-**intention → ordre → carnet → appariement → transaction → tape → footprint → delta/CVD → OI/funding → estimations de liquidations.**
+**intention → ordre → carnet → appariement → transaction → tape → footprint → delta/CVD → Volume Profile/VWAP/TPO → OI/funding → estimations de liquidations.**
 
 La réussite du chapitre ne sera pas mesurée au nombre d'indicateurs affichés, mais à la capacité du lecteur à expliquer précisément ce que chaque couche de données montre, ce qu'elle masque et quelles conclusions restent impossibles.
