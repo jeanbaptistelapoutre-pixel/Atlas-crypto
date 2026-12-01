@@ -83,6 +83,8 @@ test("the four synchronized Futures CVD / Open Interest scenarios use signed cha
     const rows = visuals.computeOISynchronization(key);
     assert.equal(rows.length, 8);
     assert.equal(rows[0].deltaOI, scenario.oi[0] - scenario.oiInitial);
+    assert.equal(rows[0].oiPrevious, scenario.oiInitial);
+    for (let index = 1; index < rows.length; index += 1) assert.equal(rows[index].oiPrevious, rows[index - 1].oi);
     assert.ok(rows.every(row => Number.isFinite(row.deltaOIPercent)));
     assert.equal(Math.sign(rows.at(-1).cvd), key.startsWith("up-") ? 1 : -1);
     assert.equal(Math.sign(rows.at(-1).deltaOI), key.endsWith("-up") ? 1 : -1);
@@ -95,6 +97,7 @@ test("the four synchronized Futures CVD / Open Interest scenarios use signed cha
   }
   assert.ok(svg.includes("#20c997"), "positive OI changes should use the trading green");
   assert.ok(svg.includes("#ff5b73"), "negative OI changes should use the trading red");
+  assert.ok(svg.includes("OI précédent"), "the data table needs an explicit previous OI baseline");
 });
 
 test("liquidation heatmap is a time-price matrix with relative model intensity, not liquidation amounts", () => {
@@ -112,6 +115,7 @@ test("liquidation heatmap is a time-price matrix with relative model intensity, 
   assert.ok(svg.includes("INTENSITÉ RELATIVE DES ZONES"));
   assert.ok(svg.includes("Chandeliers superposés"));
   assert.ok(svg.includes("pas un montant liquidé"));
+  assert.ok(svg.includes("intensité relative issue d'un modèle synthétique"));
   assert.ok(svg.includes("m13x-liq-gradient"));
 });
 
