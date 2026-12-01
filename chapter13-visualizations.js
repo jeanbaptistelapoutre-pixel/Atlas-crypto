@@ -61,35 +61,55 @@
     derivatives: [0, -4, -11, -7, -18, -27, -22, -39]
   };
 
+  // Les clés décrivent la direction du CVD Futures puis celle de la variation d'OI.
+  // Les huit observations de chaque scénario partagent le même périmètre et la même unité fictive : le contrat.
   const OI_SCENARIOS = {
     "up-up": {
-      title: "Prix en hausse · Open Interest en hausse",
+      title: "CVD Futures en hausse · Open Interest en hausse",
       price: [100.00, 100.18, 100.32, 100.54, 100.73, 100.91, 101.08, 101.25],
+      oiInitial: 985,
       oi: [1000, 1020, 1055, 1080, 1115, 1140, 1170, 1205],
+      cvdDelta: [12, -3, 18, 9, -2, 15, 11, 14],
       funding: [0.004, 0.006, 0.008, 0.010, 0.011, 0.012, 0.014, 0.015],
-      interpretation: "Le prix progresse et le nombre de contrats ouverts augmente. De nouvelles positions nettes restent ouvertes, mais l'Open Interest ne dit pas à lui seul quels participants ont initié ces positions ni qui contrôle le marché."
+      interpretation: "Le CVD Futures progresse tandis que l'OI augmente : le flux net est initié par les acheteurs et le stock de contrats ouverts s'élargit. Cette combinaison est compatible avec des ouvertures de longs agressives, face à des contreparties vendeuses. Elle ne permet pas d'identifier les participants ni de prouver que chaque achat agressif ouvre un long."
     },
     "up-down": {
-      title: "Prix en hausse · Open Interest en baisse",
+      title: "CVD Futures en hausse · Open Interest en baisse",
       price: [100.00, 100.16, 100.30, 100.49, 100.66, 100.86, 101.02, 101.18],
+      oiInitial: 1225,
       oi: [1200, 1175, 1150, 1128, 1100, 1075, 1040, 1015],
+      cvdDelta: [14, 9, -3, 13, 6, -2, 8, 12],
       funding: [0.012, 0.010, 0.008, 0.006, 0.004, 0.003, 0.002, 0.001],
-      interpretation: "Le prix monte pendant que le stock de contrats ouverts diminue. Des positions se ferment en net sur la période ; cela ne permet pas d'affirmer automatiquement qu'il s'agit de rachats de shorts."
+      interpretation: "Le CVD Futures monte alors que l'OI se contracte. Des acheteurs agressifs interviennent pendant que le nombre de contrats ouverts diminue : le scénario est compatible avec des rachats de shorts ou des clôtures vendeuses. Ce n'est pas une preuve : des ouvertures et clôtures opposées peuvent coexister."
     },
     "down-up": {
-      title: "Prix en baisse · Open Interest en hausse",
+      title: "CVD Futures en baisse · Open Interest en hausse",
       price: [101.20, 101.02, 100.86, 100.65, 100.43, 100.24, 100.06, 99.88],
+      oiInitial: 880,
       oi: [900, 930, 965, 990, 1030, 1065, 1100, 1140],
+      cvdDelta: [-11, -5, 4, -16, -9, 3, -13, -17],
       funding: [-0.003, -0.004, -0.005, -0.006, -0.007, -0.008, -0.010, -0.011],
-      interpretation: "Le prix baisse tandis que davantage de contrats restent ouverts. De nouvelles positions nettes s'ajoutent, mais l'Open Interest ne permet pas de distinguer à lui seul les ouvertures longues des ouvertures courtes."
+      interpretation: "Le CVD Futures recule tandis que l'OI augmente : le flux net est initié par les vendeurs et le stock de contrats ouverts s'élargit. Cette combinaison est compatible avec des ouvertures de shorts agressives, face à des contreparties acheteuses. Elle ne révèle pas à elle seule les intentions de chaque participant."
     },
     "down-down": {
-      title: "Prix en baisse · Open Interest en baisse",
+      title: "CVD Futures en baisse · Open Interest en baisse",
       price: [101.20, 101.02, 100.84, 100.62, 100.45, 100.20, 100.05, 99.90],
+      oiInitial: 1280,
       oi: [1250, 1220, 1195, 1160, 1130, 1095, 1060, 1025],
+      cvdDelta: [-14, -8, 2, -11, -6, 3, -9, -12],
       funding: [-0.010, -0.009, -0.008, -0.006, -0.005, -0.004, -0.003, -0.002],
-      interpretation: "Le prix baisse et le stock de contrats ouverts diminue. Des positions se ferment en net sur la période. Le graphique ne révèle pas, à lui seul, si les clôtures proviennent de longs, de shorts ou des deux."
+      interpretation: "Le CVD Futures recule et l'OI diminue : les vendeurs sont les initiateurs nets du flux pendant que le stock de contrats ouverts se contracte. Cette combinaison est compatible avec des clôtures de longs sous pression. Elle ne permet pas de confirmer des liquidations ni d'identifier quels comptes ferment leurs positions."
     }
+  };
+
+  const LIQUIDATION_LEVELS = Array.from({ length: 17 }, (_, index) => Number((100.55 - index * 0.05).toFixed(2)));
+  const LIQUIDATION_CLUSTERS = {
+    upperCenter: [100.45, 100.45, 100.40, 100.40, 100.35, 100.35, 100.40, 100.45, 100.45, 100.40, 100.35, 100.35],
+    lowerCenter: [99.85, 99.85, 99.90, 99.90, 99.95, 100.00, 99.95, 99.90, 99.85, 99.85, 99.90, 99.95],
+    midCenter: [100.15, 100.15, 100.15, 100.20, 100.20, 100.20, 100.15, 100.15, 100.10, 100.10, 100.15, 100.15],
+    upperStrength: [34, 38, 42, 48, 55, 62, 68, 72, 76, 70, 64, 59],
+    lowerStrength: [58, 55, 50, 46, 42, 38, 43, 49, 56, 61, 58, 54],
+    midStrength: [17, 18, 21, 20, 23, 24, 20, 18, 16, 18, 20, 22]
   };
 
   const sum = values => values.reduce((total, value) => total + value, 0);
@@ -109,6 +129,50 @@
       });
       tbody.append(tr);
     });
+  }
+
+  function computeOISynchronization(key) {
+    const scenario = OI_SCENARIOS[key] || OI_SCENARIOS["up-up"];
+    let previousOI = scenario.oiInitial;
+    let cumulativeCVD = 0;
+    return scenario.price.map((price, index) => {
+      const oi = scenario.oi[index];
+      const deltaOI = oi - previousOI;
+      const deltaOIPercent = previousOI ? deltaOI / previousOI * 100 : 0;
+      const cvdDelta = scenario.cvdDelta[index];
+      cumulativeCVD += cvdDelta;
+      previousOI = oi;
+      return { index, time: "T" + (index + 1), price, oi, deltaOI, deltaOIPercent, cvdDelta, cvd: cumulativeCVD, funding: scenario.funding[index] };
+    });
+  }
+
+  function computeLiquidationHeatmap() {
+    const data = LIQUIDATION_LEVELS.map(price => LIQUIDATION_CLUSTERS.upperCenter.map((upper, index) => {
+      const gaussian = (distance, width) => Math.exp(-0.5 * (distance / width) ** 2);
+      const upperBand = LIQUIDATION_CLUSTERS.upperStrength[index] * gaussian(price - upper, 0.040);
+      const lowerBand = LIQUIDATION_CLUSTERS.lowerStrength[index] * gaussian(price - LIQUIDATION_CLUSTERS.lowerCenter[index], 0.045);
+      const middleBand = LIQUIDATION_CLUSTERS.midStrength[index] * gaussian(price - LIQUIDATION_CLUSTERS.midCenter[index], 0.035);
+      return upperBand + lowerBand + middleBand;
+    }));
+    const max = Math.max(...data.flat());
+    return { levels: LIQUIDATION_LEVELS.slice(), times: BARS.map(bar => bar.time), values: data.map(row => row.map(value => Math.round(value / max * 100))), maxIntensity: 100 };
+  }
+
+  function liquidationColor(value) {
+    const stops = [
+      { at: 0, rgb: [18, 18, 43] }, { at: 0.18, rgb: [45, 49, 148] },
+      { at: 0.38, rgb: [30, 104, 190] }, { at: 0.58, rgb: [16, 166, 181] },
+      { at: 0.76, rgb: [45, 196, 132] }, { at: 0.90, rgb: [218, 210, 63] },
+      { at: 1, rgb: [255, 239, 156] }
+    ];
+    const t = Math.max(0, Math.min(1, Number(value) / 100));
+    let lower = stops[0], upper = stops[stops.length - 1];
+    for (let index = 1; index < stops.length; index += 1) {
+      if (t <= stops[index].at) { lower = stops[index - 1]; upper = stops[index]; break; }
+    }
+    const ratio = (t - lower.at) / (upper.at - lower.at || 1);
+    const rgb = lower.rgb.map((channel, index) => Math.round(channel + (upper.rgb[index] - channel) * ratio));
+    return "#" + rgb.map(channel => channel.toString(16).padStart(2, "0")).join("");
   }
 
   function computeVWAP(bars, anchor) {
@@ -228,6 +292,9 @@
     tpoBlocks: TPO_BLOCKS,
     cvdScopeExample: CVD_SCOPE_EXAMPLE,
     oiScenarios: OI_SCENARIOS,
+    computeOISynchronization,
+    computeLiquidationHeatmap,
+    liquidationColor,
     computeVWAP,
     computeCVD,
     computeValueArea,
@@ -239,13 +306,14 @@
     renderCvdSVG,
     renderCVDScopeSVG,
     renderOISVG,
+    renderLiquidationHeatmapSVG,
     renderVWAPSVG,
     renderProfileTPO
   });
 
   const COLORS = {
-    bg: "#111923", panel: "#172332", grid: "#334155", text: "#dbe5ef", muted: "#9baabe",
-    green: "#69c6a5", red: "#ed9187", gold: "#e4bf7d", blue: "#83b4ec", purple: "#b7a0ed", white: "#f4f7fb"
+    bg: "#0b111a", panel: "#111b27", grid: "#2b3a4b", text: "#e5edf5", muted: "#9aabbd",
+    green: "#20c997", red: "#ff5b73", gold: "#f5c451", blue: "#39c6f4", purple: "#9b8cff", white: "#f7fbff"
   };
 
   function svgShell(id, title, description, viewBox, body) {
@@ -402,32 +470,103 @@
 
   function renderOISVG(key) {
     const scenario = OI_SCENARIOS[key] || OI_SCENARIOS["up-up"];
-    const xs = scenario.price.map((_, index) => 100 + index * 94);
-    const priceMin = Math.min(...scenario.price) - 0.12;
-    const priceMax = Math.max(...scenario.price) + 0.12;
-    const oiMin = 0;
-    const oiMax = Math.max(...scenario.oi) * 1.05;
-    const fundingMin = Math.min(-0.012, ...scenario.funding) - 0.002;
-    const fundingMax = Math.max(0.016, ...scenario.funding) + 0.002;
-    const priceY = value => 55 + (priceMax - value) / (priceMax - priceMin) * 105;
-    const oiY = value => 320 - (value - oiMin) / (oiMax - oiMin) * 70;
-    const fundingY = value => 400 + (fundingMax - value) / (fundingMax - fundingMin) * 55;
-    const pricePath = scenario.price.map((value,index)=>`${index?"L":"M"}${xs[index]},${priceY(value)}`).join(" ");
-    const fundingPath = scenario.funding.map((value,index)=>`${index?"L":"M"}${xs[index]},${fundingY(value)}`).join(" ");
-    const oiBars = scenario.oi.map((value,index)=>{
-      const y = oiY(value);
-      const height = 320 - y;
-      return `<g><title>T${index+1} · ${formatNumber(value)} contrats encore ouverts.</title><rect x="${xs[index]-17}" y="${y}" width="34" height="${height}" rx="3" fill="${COLORS.purple}" opacity=".8"/><text x="${xs[index]}" y="${y-6}" text-anchor="middle" fill="${COLORS.text}" font-size="9">${formatNumber(value)}</text></g>`;
+    const rows = computeOISynchronization(key);
+    const width = 1060, left = 96, right = 1020;
+    const xs = rows.map((row, index) => left + index * (right - left) / (rows.length - 1));
+    const priceMin = Math.min(...scenario.price) - 0.12, priceMax = Math.max(...scenario.price) + 0.12;
+    const priceY = value => 66 + (priceMax - value) / (priceMax - priceMin) * 82;
+    const cvdMax = Math.max(20, ...rows.map(row => Math.abs(row.cvd))) * 1.12, cvdZero = 274;
+    const cvdY = value => cvdZero - value / cvdMax * 48;
+    const oiMax = Math.max(20, ...rows.map(row => Math.abs(row.deltaOI))) * 1.18, oiZero = 432;
+    const oiY = value => oiZero - value / oiMax * 48;
+    const fundingMin = Math.min(-0.012, ...scenario.funding) - 0.002, fundingMax = Math.max(0.016, ...scenario.funding) + 0.002;
+    const fundingY = value => 548 + (fundingMax - value) / (fundingMax - fundingMin) * 54;
+
+    const candles = rows.map((row, index) => {
+      const previous = index === 0 ? row.price - (scenario.price[1] - scenario.price[0]) * 0.45 : rows[index - 1].price;
+      const y1 = priceY(previous), y2 = priceY(row.price), top = Math.min(y1, y2), bodyHeight = Math.max(3, Math.abs(y1 - y2));
+      const color = row.price >= previous ? COLORS.green : COLORS.red;
+      return "<g><title>" + row.time + " · Prix du contrat " + formatPrice(row.price) + " USDT.</title><line x1=\"" + xs[index] + "\" y1=\"" + (top - 7) + "\" x2=\"" + xs[index] + "\" y2=\"" + (top + bodyHeight + 7) + "\" stroke=\"" + color + "\" stroke-width=\"2\"/><rect x=\"" + (xs[index] - 13) + "\" y=\"" + top + "\" width=\"26\" height=\"" + bodyHeight + "\" rx=\"2\" fill=\"" + color + "\"/></g>";
     }).join("");
-    const fundingMarks = scenario.funding.map((value,index)=>`<g><title>T${index+1} · Funding ${value>0?"+":""}${value.toLocaleString("fr-FR",{minimumFractionDigits:3,maximumFractionDigits:3})} %.</title><circle cx="${xs[index]}" cy="${fundingY(value)}" r="3.5" fill="${value>=0?COLORS.green:COLORS.red}"/></g>`).join("");
+
+    const cvdPath = rows.map((row, index) => (index ? "L" : "M") + xs[index] + "," + cvdY(row.cvd)).join(" ");
+    const cvdMarks = rows.map((row, index) => "<g><title>" + row.time + " · Delta Futures " + formatSigned(row.cvdDelta) + " contrats · CVD cumulé " + formatSigned(row.cvd) + " contrats.</title><circle cx=\"" + xs[index] + "\" cy=\"" + cvdY(row.cvd) + "\" r=\"4.5\" fill=\"" + COLORS.blue + "\" stroke=\"#0b111a\" stroke-width=\"1.5\"/></g>").join("");
+
+    const oiBars = rows.map((row, index) => {
+      const y = row.deltaOI >= 0 ? oiY(row.deltaOI) : oiZero;
+      const barHeight = Math.max(2, Math.abs(row.deltaOI) / oiMax * 48);
+      const color = row.deltaOI >= 0 ? COLORS.green : COLORS.red;
+      const sign = row.deltaOI >= 0 ? "+" : "";
+      return "<g><title>" + row.time + " · Variation OI " + sign + formatNumber(row.deltaOI) + " contrats (" + row.deltaOIPercent.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " %). OI après observation : " + formatNumber(row.oi) + " contrats.</title><rect x=\"" + (xs[index] - 18) + "\" y=\"" + y + "\" width=\"36\" height=\"" + barHeight + "\" rx=\"3\" fill=\"" + color + "\" opacity=\".95\"/><text x=\"" + xs[index] + "\" y=\"" + (row.deltaOI >= 0 ? y - 5 : y + barHeight + 12) + "\" text-anchor=\"middle\" fill=\"" + color + "\" font-size=\"9\" font-weight=\"700\">" + sign + formatNumber(row.deltaOI) + "</text></g>";
+    }).join("");
+
+    const fundingPath = rows.map((row, index) => (index ? "L" : "M") + xs[index] + "," + fundingY(row.funding)).join(" ");
+    const fundingMarks = rows.map((row, index) => "<g><title>" + row.time + " · Funding " + (row.funding > 0 ? "+" : "") + row.funding.toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " %.</title><circle cx=\"" + xs[index] + "\" cy=\"" + fundingY(row.funding) + "\" r=\"3.5\" fill=\"" + COLORS.purple + "\"/></g>").join("");
+
     const priceTicks = [priceMax - 0.03, (priceMin + priceMax) / 2, priceMin + 0.03];
-    const fundingTickLabel = value => `${value>0?"+":""}${value.toLocaleString("fr-FR",{minimumFractionDigits:3,maximumFractionDigits:3})} %`;
-    const labels = `${priceTicks.map(value=>`<text x="20" y="${priceY(value)+3}" fill="${COLORS.muted}" font-size="9">${formatPrice(value)}</text>`).join("")}`
-      + `<text x="18" y="255" fill="${COLORS.muted}" font-size="9">${formatNumber(Math.max(...scenario.oi))}</text><text x="42" y="323" fill="${COLORS.muted}" font-size="9">0</text>`
-      + `<text x="14" y="403" fill="${COLORS.muted}" font-size="8">${fundingTickLabel(fundingMax)}</text><text x="14" y="458" fill="${COLORS.muted}" font-size="8">${fundingTickLabel(fundingMin)}</text>`;
-    const timeLabels = xs.map((x,index)=>`<text x="${x}" y="474" text-anchor="middle" fill="${COLORS.muted}" font-size="8">T${index+1}</text>`).join("");
-    const body = `${chartGrid(850,[55,107,150,250,285,320,400,428,455],70,820)}${labels}<text x="70" y="32" fill="${COLORS.text}" font-size="11" font-weight="700">PRIX DU CONTRAT · USDT</text><path d="${pricePath}" fill="none" stroke="${COLORS.gold}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${scenario.price.map((value,index)=>`<g><title>T${index+1} · Prix du contrat ${formatPrice(value)} USDT.</title><circle cx="${xs[index]}" cy="${priceY(value)}" r="4" fill="${COLORS.gold}"/></g>`).join("")}<text x="70" y="228" fill="${COLORS.text}" font-size="11" font-weight="700">OPEN INTEREST · CONTRATS OUVERTS</text>${oiBars}<text x="70" y="380" fill="${COLORS.text}" font-size="11" font-weight="700">FUNDING · % (ÉCHELLE DISTINCTE)</text><line x1="70" y1="${fundingY(0)}" x2="820" y2="${fundingY(0)}" stroke="${COLORS.muted}" stroke-dasharray="3 4"/><path d="${fundingPath}" fill="none" stroke="${COLORS.blue}" stroke-width="2.5"/>${fundingMarks}${timeLabels}<text x="70" y="499" fill="${COLORS.muted}" font-size="9">T1 à T8 : mêmes instants sur les trois panneaux · données fictives</text>`;
-    return svgShell("m13x-oi", scenario.title, "Graphique en trois panneaux synchronisés : évolution du prix du contrat, nombre de contrats ouverts et funding. Les séries sont fictives et les axes possèdent des unités distinctes. Les instants T1 à T8 sont alignés entre les trois panneaux.", "0 0 860 515", body);
+    const cvdTicks = [cvdMax * 0.75, 0, -cvdMax * 0.75], oiTicks = [oiMax, 0, -oiMax];
+    const fundingTicks = [fundingMax, 0, fundingMin];
+    const signedLabel = value => (value > 0 ? "+" : "") + formatNumber(value);
+    const priceLabels = priceTicks.map(value => "<text x=\"20\" y=\"" + (priceY(value) + 3) + "\" fill=\"" + COLORS.muted + "\" font-size=\"9\">" + formatPrice(value) + "</text>").join("");
+    const cvdLabels = cvdTicks.map(value => "<text x=\"20\" y=\"" + (cvdY(value) + 3) + "\" fill=\"" + COLORS.muted + "\" font-size=\"9\">" + signedLabel(value) + "</text>").join("");
+    const oiLabels = oiTicks.map(value => "<text x=\"20\" y=\"" + (oiY(value) + 3) + "\" fill=\"" + COLORS.muted + "\" font-size=\"9\">" + signedLabel(value) + "</text>").join("");
+    const fundingLabels = fundingTicks.map(value => "<text x=\"12\" y=\"" + (fundingY(value) + 3) + "\" fill=\"" + COLORS.muted + "\" font-size=\"8\">" + (value > 0 ? "+" : "") + value.toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " %</text>").join("");
+    const timeLabels = xs.map((x, index) => "<text x=\"" + x + "\" y=\"625\" text-anchor=\"middle\" fill=\"" + COLORS.muted + "\" font-size=\"9\">T" + (index + 1) + "</text>").join("");
+
+    const body = [
+      chartGrid(width, priceTicks.map(priceY), left, right),
+      "<text x=\"96\" y=\"30\" fill=\"" + COLORS.text + "\" font-size=\"11\" font-weight=\"700\">PRIX DU CONTRAT · USDT</text>",
+      priceLabels, candles,
+      "<text x=\"96\" y=\"190\" fill=\"" + COLORS.text + "\" font-size=\"11\" font-weight=\"700\">CVD FUTURES · CUMUL DU DELTA · CONTRATS</text>",
+      chartGrid(width, [cvdZero - 48, cvdZero, cvdZero + 48], left, right),
+      "<line x1=\"" + left + "\" y1=\"" + cvdZero + "\" x2=\"" + right + "\" y2=\"" + cvdZero + "\" stroke=\"" + COLORS.muted + "\" opacity=\".85\"/>",
+      cvdLabels, "<path d=\"" + cvdPath + "\" fill=\"none\" stroke=\"" + COLORS.blue + "\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>", cvdMarks,
+      "<text x=\"96\" y=\"350\" fill=\"" + COLORS.text + "\" font-size=\"11\" font-weight=\"700\">VARIATION D'OPEN INTEREST · CONTRATS PAR INTERVALLE</text>",
+      chartGrid(width, [oiZero - 48, oiZero, oiZero + 48], left, right),
+      "<line x1=\"" + left + "\" y1=\"" + oiZero + "\" x2=\"" + right + "\" y2=\"" + oiZero + "\" stroke=\"" + COLORS.muted + "\" stroke-width=\"1.5\"/>",
+      oiLabels, oiBars,
+      "<text x=\"96\" y=\"510\" fill=\"" + COLORS.text + "\" font-size=\"11\" font-weight=\"700\">FUNDING · % · ÉCHELLE DISTINCTE</text>",
+      chartGrid(width, [fundingY(fundingMax), fundingY(0), fundingY(fundingMin)], left, right),
+      "<line x1=\"" + left + "\" y1=\"" + fundingY(0) + "\" x2=\"" + right + "\" y2=\"" + fundingY(0) + "\" stroke=\"" + COLORS.muted + "\" stroke-dasharray=\"3 4\"/>",
+      fundingLabels, "<path d=\"" + fundingPath + "\" fill=\"none\" stroke=\"" + COLORS.purple + "\" stroke-width=\"2.5\" stroke-linecap=\"round\"/>", fundingMarks,
+      timeLabels,
+      "<text x=\"96\" y=\"650\" fill=\"" + COLORS.muted + "\" font-size=\"9\">Mêmes instants et même périmètre fictif · OI absolu dans le tableau · CVD et ΔOI exprimés en contrats</text>"
+    ].join("");
+    return svgShell("m13x-oi", scenario.title, "Quatre séries synchronisées sur huit observations : prix du contrat, CVD Futures cumulé, variation de l'Open Interest centrée sur zéro et funding. Les barres vertes indiquent une hausse de l'OI, les rouges une baisse. Le CVD décrit le côté agressif du flux, pas l'identité des participants. Toutes les valeurs sont fictives.", "0 0 1060 670", body);
+  }
+
+  function renderLiquidationHeatmapSVG() {
+    const data = computeLiquidationHeatmap();
+    const width = 940, left = 82, right = 900, top = 58, bottom = 344;
+    const plotWidth = right - left, plotHeight = bottom - top;
+    const cellWidth = plotWidth / data.times.length, cellHeight = plotHeight / data.levels.length;
+    const maxPrice = data.levels[0], minPrice = data.levels[data.levels.length - 1];
+    const priceY = value => top + (maxPrice - value) / (maxPrice - minPrice) * plotHeight;
+    const cells = data.levels.map((price, row) => data.times.map((time, column) => {
+      const value = data.values[row][column];
+      const x = left + column * cellWidth + 1, y = top + row * cellHeight + 1;
+      return "<g><title>" + time + " · Niveau " + formatPrice(price) + " USDT · intensité relative modélisée " + value + " sur 100 (donnée synthétique, pas un montant liquidé).</title><rect x=\"" + x.toFixed(1) + "\" y=\"" + y.toFixed(1) + "\" width=\"" + (cellWidth - 2).toFixed(1) + "\" height=\"" + (cellHeight - 2).toFixed(1) + "\" rx=\"2\" fill=\"" + liquidationColor(value) + "\" opacity=\"" + (value < 5 ? 0.34 : 0.96) + "\"/></g>";
+    }).join("")).join("");
+    const candles = BARS.map((bar, index) => {
+      const x = left + (index + 0.5) * cellWidth;
+      const wickTop = priceY(bar.high), wickBottom = priceY(bar.low);
+      const openY = priceY(bar.open), closeY = priceY(bar.close);
+      const candleTop = Math.min(openY, closeY), candleHeight = Math.max(3, Math.abs(openY - closeY));
+      const color = bar.close >= bar.open ? COLORS.green : COLORS.red;
+      return "<g><title>" + bar.time + " · OHLC : ouverture " + formatPrice(bar.open) + ", plus haut " + formatPrice(bar.high) + ", plus bas " + formatPrice(bar.low) + ", clôture " + formatPrice(bar.close) + " USDT.</title><line x1=\"" + x + "\" y1=\"" + wickTop + "\" x2=\"" + x + "\" y2=\"" + wickBottom + "\" stroke=\"#f3f7fb\" stroke-width=\"1.5\"/><rect x=\"" + (x - 8) + "\" y=\"" + candleTop + "\" width=\"16\" height=\"" + candleHeight + "\" rx=\"1\" fill=\"" + color + "\" stroke=\"#f7fbff\" stroke-width=\".7\"/></g>";
+    }).join("");
+    const priceTicks = [100.50, 100.30, 100.10, 99.90, 99.70];
+    const yLabels = priceTicks.map(value => "<g><line x1=\"" + left + "\" y1=\"" + priceY(value) + "\" x2=\"" + right + "\" y2=\"" + priceY(value) + "\" stroke=\"#a8b7c8\" stroke-dasharray=\"2 5\" opacity=\".28\"/><text x=\"70\" y=\"" + (priceY(value) + 3) + "\" fill=\"" + COLORS.muted + "\" text-anchor=\"end\" font-size=\"10\">" + formatPrice(value) + "</text></g>").join("");
+    const timeLabels = data.times.map((time, index) => index % 2 === 0 ? "<text x=\"" + (left + (index + 0.5) * cellWidth) + "\" y=\"366\" fill=\"" + COLORS.muted + "\" text-anchor=\"middle\" font-size=\"9\">" + time + "</text>" : "").join("");
+    const lastPrice = BARS[BARS.length - 1].close;
+    const lastPriceLine = "<line x1=\"" + left + "\" y1=\"" + priceY(lastPrice) + "\" x2=\"" + right + "\" y2=\"" + priceY(lastPrice) + "\" stroke=\"#f5f7fa\" stroke-width=\"1.2\" stroke-dasharray=\"5 4\" opacity=\".9\"/><text x=\"896\" y=\"" + (priceY(lastPrice) - 7) + "\" fill=\"#f7fbff\" text-anchor=\"end\" font-size=\"9\" font-weight=\"700\">PRIX " + formatPrice(lastPrice) + "</text>";
+    const body = "<defs><linearGradient id=\"m13x-liq-gradient\" x1=\"0\" x2=\"1\" y1=\"0\" y2=\"0\"><stop offset=\"0%\" stop-color=\"#12122b\"/><stop offset=\"18%\" stop-color=\"#2d3194\"/><stop offset=\"38%\" stop-color=\"#1e68be\"/><stop offset=\"58%\" stop-color=\"#10a6b5\"/><stop offset=\"76%\" stop-color=\"#2dc484\"/><stop offset=\"90%\" stop-color=\"#dad23f\"/><stop offset=\"100%\" stop-color=\"#ffef9c\"/></linearGradient></defs>"
+      + "<text x=\"82\" y=\"28\" fill=\"" + COLORS.text + "\" font-size=\"11\" font-weight=\"700\">INTENSITÉ RELATIVE DES ZONES · INDICE MODÉLISÉ</text>"
+      + yLabels + cells + candles + lastPriceLine + timeLabels
+      + "<text x=\"82\" y=\"397\" fill=\"" + COLORS.muted + "\" font-size=\"9\">FAIBLE</text><rect x=\"132\" y=\"385\" width=\"230\" height=\"10\" rx=\"4\" fill=\"url(#m13x-liq-gradient)\"/><text x=\"372\" y=\"397\" fill=\"" + COLORS.muted + "\" font-size=\"9\">ÉLEVÉE</text>"
+      + "<text x=\"900\" y=\"397\" fill=\"" + COLORS.muted + "\" text-anchor=\"end\" font-size=\"9\">Plus lumineux = intensité relative plus forte</text>"
+      + "<text x=\"82\" y=\"420\" fill=\"" + COLORS.muted + "\" font-size=\"9\">Axe vertical : prix (USDT) · Axe horizontal : temps · Chandeliers superposés : trajectoire du prix fictif</text>";
+    return svgShell("m13x-liquidation", "Heatmap de concentrations potentielles de liquidations", "Carte en deux dimensions : le temps est sur l'axe horizontal, le prix sur l'axe vertical et la luminosité des cellules représente une intensité relative issue d'un modèle synthétique. Les chandeliers montrent le trajet du prix. Les intensités ne sont ni des liquidations exécutées, ni des montants en dollars, ni une probabilité de déclenchement.", "0 0 940 430", body);
   }
 
   function renderVWAPSVG(showDaily, showWeekly) {
@@ -540,28 +679,37 @@
       ]));
     }
 
-    const oiPanel=document.querySelector("#m13x-oi-visual");
+    const oiPanel = document.querySelector("#m13x-oi-visual");
     if (oiPanel && !oiPanel.dataset.initialized) {
-      oiPanel.dataset.initialized="true";
-      const update=key=>{
-        const scenario=OI_SCENARIOS[key]||OI_SCENARIOS["up-up"];
-        oiPanel.querySelector("#m13x-oi-chart").innerHTML=renderOISVG(key);
-        fillTableRows(oiPanel.querySelector("#m13x-oi-data"), scenario.price.map((price,index) => [
-          `T${index+1}`,
-          formatPrice(price),
-          formatNumber(scenario.oi[index]),
-          `${scenario.funding[index]>0?"+":""}${scenario.funding[index].toLocaleString("fr-FR",{minimumFractionDigits:3,maximumFractionDigits:3})} %`
+      oiPanel.dataset.initialized = "true";
+      const update = key => {
+        const scenario = OI_SCENARIOS[key] || OI_SCENARIOS["up-up"];
+        const rows = computeOISynchronization(key);
+        oiPanel.querySelector("#m13x-oi-chart").innerHTML = renderOISVG(key);
+        fillTableRows(oiPanel.querySelector("#m13x-oi-data"), rows.map(row => [
+          row.time, formatPrice(row.price), formatSigned(row.cvdDelta), formatSigned(row.cvd),
+          formatNumber(row.oi), formatSigned(row.deltaOI),
+          (row.deltaOIPercent > 0 ? "+" : "") + row.deltaOIPercent.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " %",
+          (row.funding > 0 ? "+" : "") + row.funding.toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " %"
         ]));
-        oiPanel.querySelector("#m13x-oi-explanation").textContent=scenario.interpretation;
-        oiPanel.querySelector("#m13x-oi-title").textContent=scenario.title;
-        oiPanel.querySelectorAll("[data-m13x-oi-scenario]").forEach(button=>{
-          const selected=button.dataset.m13xOiScenario===key;
-          button.setAttribute("aria-pressed",String(selected));
-          button.classList.toggle("is-active",selected);
+        oiPanel.querySelector("#m13x-oi-explanation").textContent = scenario.interpretation;
+        oiPanel.querySelector("#m13x-oi-title").textContent = scenario.title;
+        oiPanel.querySelectorAll("[data-m13x-oi-scenario]").forEach(button => {
+          const selected = button.dataset.m13xOiScenario === key;
+          button.setAttribute("aria-pressed", String(selected));
+          button.classList.toggle("is-active", selected);
         });
       };
-      oiPanel.querySelectorAll("[data-m13x-oi-scenario]").forEach(button=>button.addEventListener("click",()=>update(button.dataset.m13xOiScenario)));
+      oiPanel.querySelectorAll("[data-m13x-oi-scenario]").forEach(button => button.addEventListener("click", () => update(button.dataset.m13xOiScenario)));
       update("up-up");
+    }
+
+    const liquidationPanel = document.querySelector("#m13x-liquidation-visual");
+    if (liquidationPanel && !liquidationPanel.dataset.initialized) {
+      liquidationPanel.dataset.initialized = "true";
+      liquidationPanel.querySelector("#m13x-liquidation-chart").innerHTML = renderLiquidationHeatmapSVG();
+      const heatmap = computeLiquidationHeatmap();
+      liquidationPanel.querySelector("#m13x-liquidation-status").textContent = "Cette carte est une simulation : les zones plus lumineuses correspondent à une intensité relative plus élevée dans le modèle fictif (maximum normalisé à " + Math.max(...heatmap.values.flat()) + "/100). Aucun montant liquidé ni aucune probabilité ne sont représentés.";
     }
 
     const vwapPanel=document.querySelector("#m13x-vwap-visual");
@@ -625,7 +773,22 @@
   }
 
   function oiPanelHTML() {
-    return `<div class="m13x-panel" id="m13x-oi-visual"><div class="m13x-panel-head"><div><span class="m13x-eyebrow">CONTRATS DÉRIVÉS · EXEMPLES FICTIFS</span><h3>Prix, Open Interest et funding</h3></div><span class="m13x-chip">Dérivés</span></div><p class="m13x-explain">L'Open Interest (OI) est le nombre de contrats dérivés qui existent encore et n'ont pas été clôturés. Il ne s'agit pas du volume échangé pendant la période. Chaque contrat ouvert associe une position longue et une position courte. Le funding est un paiement prévu par les règles du contrat perpétuel. Choisis les quatre combinaisons pour observer ce que les graphiques montrent — et ce qu'ils ne permettent pas de deviner.</p><div class="m13x-scenario-controls" role="group" aria-label="Choisir une combinaison prix et Open Interest"><button type="button" data-m13x-oi-scenario="up-up" aria-pressed="true">Prix ↑ · OI ↑</button><button type="button" data-m13x-oi-scenario="up-down" aria-pressed="false">Prix ↑ · OI ↓</button><button type="button" data-m13x-oi-scenario="down-up" aria-pressed="false">Prix ↓ · OI ↑</button><button type="button" data-m13x-oi-scenario="down-down" aria-pressed="false">Prix ↓ · OI ↓</button></div><h4 id="m13x-oi-title" class="m13x-scenario-title">Prix en hausse · Open Interest en hausse</h4><div id="m13x-oi-chart" class="m13x-chart-frame m13x-chart-wide"></div><details class="m13x-data-details"><summary>Consulter les valeurs des huit observations</summary><div class="m13x-table-wrap"><table class="m13x-data-table"><caption>Les observations sont alignées entre les trois séries.</caption><thead><tr><th>Instant</th><th>Prix (USDT)</th><th>OI (contrats)</th><th>Funding (%)</th></tr></thead><tbody id="m13x-oi-data"></tbody></table></div></details><p id="m13x-oi-explanation" class="m13x-live-note" role="status" aria-live="polite"></p><p class="m13x-footnote">Chaque contrat ouvert associe une position longue et une position courte. L'OI seul ne donne donc pas un biais net long/short. Le volume, l'OI et le prix décrivent des choses différentes ; aucune de leurs combinaisons n'identifie avec certitude l'intention des participants.</p></div>`;
+    return "<div class=\"m13x-panel m13x-oi-panel\" id=\"m13x-oi-visual\"><div class=\"m13x-panel-head\"><div><span class=\"m13x-eyebrow\">LECTURE CROISÉE · CONTRATS DÉRIVÉS · EXEMPLES FICTIFS</span><h3>CVD Futures, variation d'Open Interest et funding</h3></div><span class=\"m13x-chip\">Flux + positions ouvertes</span></div>"
+      + "<p class=\"m13x-explain\">Le CVD Futures cumule la différence entre le volume exécuté par achats agressifs et celui exécuté par ventes agressives. L'Open Interest (OI) mesure le nombre de contrats encore ouverts. Ici, les trois panneaux utilisent les mêmes huit instants et le même périmètre fictif : le CVD aide à lire le côté qui initie les transactions, tandis que la variation d'OI indique si le stock de contrats ouverts augmente ou diminue.</p>"
+      + "<div class=\"m13x-scenario-controls\" role=\"group\" aria-label=\"Choisir le sens du CVD Futures et de la variation de l'Open Interest\"><button type=\"button\" data-m13x-oi-scenario=\"up-up\" aria-pressed=\"true\">CVD ↑ · OI ↑</button><button type=\"button\" data-m13x-oi-scenario=\"up-down\" aria-pressed=\"false\">CVD ↑ · OI ↓</button><button type=\"button\" data-m13x-oi-scenario=\"down-up\" aria-pressed=\"false\">CVD ↓ · OI ↑</button><button type=\"button\" data-m13x-oi-scenario=\"down-down\" aria-pressed=\"false\">CVD ↓ · OI ↓</button></div>"
+      + "<h4 id=\"m13x-oi-title\" class=\"m13x-scenario-title\">CVD Futures en hausse · Open Interest en hausse</h4><div id=\"m13x-oi-chart\" class=\"m13x-chart-frame m13x-chart-wide\"></div>"
+      + "<div class=\"m13x-legend m13x-market-legend\"><span><i class=\"is-price-up\"></i> Variation OI positive · expansion</span><span><i class=\"is-price-down\"></i> Variation OI négative · contraction</span><span><i class=\"is-cvd\"></i> CVD Futures cumulé</span><span><i class=\"is-vwap-day\"></i> Prix du contrat</span><span><i class=\"is-funding\"></i> Funding</span></div>"
+      + "<details class=\"m13x-data-details\"><summary>Consulter les huit observations synchronisées</summary><div class=\"m13x-table-wrap\"><table class=\"m13x-data-table\"><caption>La variation d'OI est calculée par rapport à l'observation précédente, avec un niveau initial explicite. Les unités restent séparées.</caption><thead><tr><th>Instant</th><th>Prix (USDT)</th><th>Delta Futures</th><th>CVD Futures</th><th>OI (contrats)</th><th>Δ OI (contrats)</th><th>Δ OI (%)</th><th>Funding (%)</th></tr></thead><tbody id=\"m13x-oi-data\"></tbody></table></div></details>"
+      + "<p id=\"m13x-oi-explanation\" class=\"m13x-live-note\" role=\"status\" aria-live=\"polite\"></p>"
+      + "<p class=\"m13x-footnote\"><strong>Comment lire sans surinterpréter :</strong> CVD positif + OI en hausse est compatible avec des ouvertures de longs agressives ; CVD négatif + OI en hausse avec des ouvertures de shorts agressives ; un OI en baisse peut accompagner des clôtures, dont le sens est seulement suggéré par le flux agressif. Ce sont des scénarios, pas une identification des comptes ni une preuve d'ouverture, de clôture ou de liquidation. Chaque contrat ouvert associe un acheteur et un vendeur. Vérifie toujours que le CVD et l'OI couvrent le même contrat ou agrégat, la même période et des unités cohérentes. Le funding est affiché séparément : il ne remplace pas cette lecture et n'identifie pas les ouvertures.</p></div>";
+  }
+
+  function liquidationPanelHTML() {
+    return "<div class=\"m13x-panel m13x-heatmap-panel\" id=\"m13x-liquidation-visual\"><div class=\"m13x-panel-head\"><div><span class=\"m13x-eyebrow\">CARTE TEMPS × PRIX · MODÈLE PÉDAGOGIQUE FICTIF</span><h3>Liquidation Heatmap</h3></div><span class=\"m13x-chip\">Intensité relative estimée</span></div>"
+      + "<p class=\"m13x-explain\">Une liquidation heatmap place le temps sur l'axe horizontal et le prix sur l'axe vertical. Les cellules les plus lumineuses signalent, dans le modèle, des zones où la concentration de liquidations potentielles est estimée plus forte. Les chandeliers sont superposés pour comparer le trajet du prix à ces zones.</p>"
+      + "<div id=\"m13x-liquidation-chart\" class=\"m13x-chart-frame m13x-chart-wide\"></div><div class=\"m13x-heatmap-scale\" aria-label=\"Échelle d'intensité relative, du plus faible au plus élevé\"><span>Faible</span><div class=\"m13x-heatmap-gradient\"></div><span>Élevée</span></div>"
+      + "<p id=\"m13x-liquidation-status\" class=\"m13x-live-note\" role=\"status\" aria-live=\"polite\"></p>"
+      + "<p class=\"m13x-footnote\">La heatmap est une distribution synthétique d'intensité relative, normalisée de 0 à 100. Elle ne représente ni des liquidations réellement exécutées, ni un montant en USD/USDT, ni une probabilité que le prix atteigne ces niveaux. Dans un modèle simplifié de contrats linéaires, les concentrations situées au-dessus du prix sont souvent associées aux positions short et celles situées en dessous aux positions long ; les conventions de marge, le levier, le type de contrat et les données de chaque plateforme peuvent modifier cette lecture. Une intensité plus forte ne garantit pas un déclenchement.</p></div>";
   }
 
   function vwapPanelHTML() {
@@ -661,7 +824,7 @@
     if (oldDeltaStart >= 0 && oldDeltaEnd > oldDeltaStart) {
       result = result.slice(0, oldDeltaStart) + '<p class="m13x-footnote">Le graphique ci-dessus utilise le même jeu de données que la première bougie et le footprint. Le texte qui suit explique pourquoi un autre fournisseur ou une autre méthode peut produire des valeurs différentes.</p>\n' + result.slice(oldDeltaEnd);
     }
-    result = insertBefore(result, '<div class="m13-lab" id="m13-oi-lab">', oiPanelHTML(), "oi");
+    result = insertBefore(result, '<div class="m13-lab" id="m13-oi-lab">', oiPanelHTML() + liquidationPanelHTML(), "oi and liquidation heatmap");
     result = insertBefore(result, '<p>Le <strong>TPO</strong>', vwapPanelHTML() + '<p>Le <strong>TPO</strong>', "vwap");
     result = insertBefore(result, '<div class="lesson-callout lesson-callout-muted"><strong>Ne pas confondre les couches</strong>', profileTpoPanelHTML(), "profile-tpo");
 
