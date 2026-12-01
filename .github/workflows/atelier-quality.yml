@@ -2,10 +2,6 @@ name: Atlas Crypto quality gate
 
 on:
   push:
-    branches:
-      - main
-      - feature/atelier-mvp
-      - feature/atelier-auth
     paths:
       - 'api/**'
       - 'atelier/**'
