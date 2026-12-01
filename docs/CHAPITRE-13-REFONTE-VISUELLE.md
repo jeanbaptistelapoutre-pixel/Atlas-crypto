@@ -81,7 +81,7 @@ L'OI absolu est présenté dans le tableau. Le graphique utilise sa variation pa
 
 `ΔOI_t (%) = ΔOI_t / OI_(t-1) × 100`
 
-Les barres au-dessus de zéro sont vert turquoise (expansion du nombre de contrats ouverts) ; celles sous zéro sont rouge corail (contraction). Le CVD est une ligne cyan. Le prix sert de contexte dans le panneau supérieur ; le funding conserve son propre panneau et sa propre unité en pourcentage.
+Les barres au-dessus de zéro sont vert turquoise (expansion du nombre de contrats ouverts) ; celles sous zéro sont rouge corail (contraction). Le CVD est une ligne cyan. Le prix sert de contexte dans le panneau supérieur ; le funding conserve son propre panneau et sa propre unité en pourcentage. Le tableau montre aussi l'OI précédent : le premier ΔOI est calculé par rapport au niveau initial fourni avant T1, puis chaque variation est calculée par rapport à l'observation précédente.
 
 Quatre scénarios sélectionnables sont proposés :
 
@@ -98,7 +98,7 @@ La comparaison n'est pertinente que si le CVD et l'OI couvrent le même contrat 
 
 La heatmap place le **temps sur l'axe horizontal** et les **niveaux de prix sur l'axe vertical**. Chaque cellule représente une intensité relative calculée par un modèle synthétique. Le dégradé va du violet/bleu sombre (faible intensité) au cyan, vert, jaune et jaune pâle (intensité plus élevée). Les chandeliers sont superposés afin de situer la trajectoire du prix par rapport aux concentrations modélisées.
 
-La matrice de démonstration comporte 17 niveaux de prix et 12 instants. Les valeurs sont normalisées de 0 à 100 ; elles ne représentent ni des dollars/USDT de positions, ni des liquidations réellement exécutées, ni la probabilité que le marché visite un niveau. Les cellules ne doivent pas être additionnées pour produire un montant de liquidation attendu. Une heatmap de ce type dépend d'hypothèses sur le levier, la marge, le contrat et les positions estimées ; elle reste une carte de concentrations potentielles, pas un carnet d'ordres ni une promesse de déclenchement.
+La matrice de démonstration comporte 17 niveaux de prix et 12 instants. Il s'agit d'une maquette visuelle produite artificiellement pour illustrer le langage graphique d'une heatmap : elle n'utilise aucune donnée d'exchange, aucune position, aucun levier ni aucun modèle de comptes. Les valeurs sont normalisées de 0 à 100 ; elles ne représentent ni des dollars/USDT de positions, ni des liquidations réellement exécutées, ni la probabilité que le marché visite un niveau. Les cellules ne doivent pas être additionnées pour produire un montant de liquidation attendu. Une heatmap de ce type dépend d'hypothèses sur le levier, la marge, le contrat et les positions estimées ; elle reste une carte de concentrations potentielles, pas un carnet d'ordres ni une promesse de déclenchement.
 
 Dans un modèle simplifié de contrats linéaires, les zones potentielles au-dessus du prix sont souvent associées aux positions short et celles en dessous aux positions long. Cette convention est indicative : le type de contrat, les règles de marge, le levier et les méthodes de calcul peuvent modifier la lecture. Une zone lumineuse n'est ni un objectif de prix ni un signal de trading.
 
