@@ -553,6 +553,7 @@ function initChapter13Interactions() {
     let executionNumber=0;
     const fmtPrice=v=>Number(v).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' USDT';
     const fmtQty=v=>Number(v).toLocaleString('fr-FR',{minimumFractionDigits:0,maximumFractionDigits:4});
+    const unitLabel=v=>fmtQty(v)+(Number(v)===1?' unité':' unités');
     const snapshot=()=>JSON.parse(JSON.stringify(book));
     const bookMarkup=current=>{
       const rows=(levels,kind)=>levels.map(level=>'<div class="m13-sim-book-row '+kind+'"><span>'+fmtPrice(level.price)+'</span><b>'+fmtQty(level.qty)+'</b></div>').join('');
@@ -589,12 +590,12 @@ function initChapter13Interactions() {
     const run=()=>{
       const requested=Number(quantity.value);
       const limitPrice=Number(limit.value);
-      if(!Number.isFinite(requested)||requested<=0||requested>1000){
-        feedback.textContent='Saisis une quantité strictement positive, inférieure ou égale à 1 000 unités.';
+      if(!Number.isFinite(requested)||requested<=0||requested>1000||!quantity.checkValidity()){
+        feedback.textContent='Saisis une quantité comprise entre 0,1 et 1 000 unités, par pas de 0,1.';
         feedback.classList.add('is-alert');return;
       }
-      if(type.value==='limit'&&(!Number.isFinite(limitPrice)||limitPrice<=0)){
-        feedback.textContent='Saisis un prix limite strictement positif.';
+      if(type.value==='limit'&&(!Number.isFinite(limitPrice)||limitPrice<=0||!limit.checkValidity())){
+        feedback.textContent='Saisis un prix limite positif, par pas de 0,01 USDT.';
         feedback.classList.add('is-alert');return;
       }
       const currentBefore=snapshot();
@@ -636,7 +637,7 @@ function initChapter13Interactions() {
       if(executions.length){
         executions.forEach(item=>{
           const row=document.createElement('div');row.className='m13-fill-row';
-          const q=document.createElement('span');q.textContent=fmtQty(item.qty)+' unités';
+          const q=document.createElement('span');q.textContent=unitLabel(item.qty);
           const at=document.createElement('b');at.textContent='à '+fmtPrice(item.price);
           row.append(q,at);fillsOut.append(row);
         });
@@ -644,8 +645,8 @@ function initChapter13Interactions() {
         const none=document.createElement('p');none.className='m13-empty';none.textContent='Aucune exécution : aucune offre compatible n’a été rencontrée.';fillsOut.append(none);
       }
       avgOut.textContent=average===null?'—':fmtPrice(average);
-      filledOut.textContent=fmtQty(filled)+' / '+fmtQty(requested)+' unités';
-      remainingOut.textContent=fmtQty(remaining)+' unités';
+      filledOut.textContent=fmtQty(filled)+' / '+fmtQty(requested)+' '+(requested===1?'unité':'unités');
+      remainingOut.textContent=unitLabel(remaining);
       slippageOut.textContent=slippage===null?'—':slippage.toLocaleString('fr-FR',{minimumFractionDigits:3,maximumFractionDigits:3})+' %';
       renderBook();renderTape();
       feedback.classList.remove('is-alert');
