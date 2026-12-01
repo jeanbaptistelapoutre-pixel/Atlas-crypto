@@ -664,7 +664,7 @@
     result = insertBefore(result, '<div class="m13-lab" id="m13-oi-lab">', oiPanelHTML(), "oi");
     result = insertBefore(result, '<p>Le <strong>TPO</strong>', vwapPanelHTML() + '<p>Le <strong>TPO</strong>', "vwap");
     result = insertBefore(result, '<div class="lesson-callout lesson-callout-muted"><strong>Ne pas confondre les couches</strong>', profileTpoPanelHTML(), "profile-tpo");
-    
+
     // Les graphiques de tape et de footprint décrivent exactement la première
     // bougie de la série prix/volume. Le profil de volume reprend le même total.
     const tapeVolume = sum(TAPE_TRADES.map(trade => trade.quantity));

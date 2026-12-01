@@ -1,7 +1,7 @@
 # Chapitre 13 — Refonte visuelle et interactive
 
-**Version de travail :** 1 décembre 2026  
-**Branche prévue :** `feature/chapter13-visualizations`  
+**Version de travail :** 1 décembre 2026
+**Branche prévue :** `feature/chapter13-visualizations`
 **Portée :** encyclopédie publique uniquement. Aucun changement de l'Atelier, de Supabase ou de la configuration Vercel.
 
 ## Objectif
