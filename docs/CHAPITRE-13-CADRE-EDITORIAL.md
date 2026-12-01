@@ -4,7 +4,7 @@
 - Parcours : Partie III — Marchés
 - Position : chapitre 13, après les chapitres 11 (formation des prix) et 12 (chandeliers et volumes)
 - Question directrice : **Que se passe-t-il entre une intention, un ordre et une transaction ?**
-- Durée cible : 40 à 50 minutes, hors approfondissements facultatifs
+- Durée cible : environ 50 minutes, hors approfondissements facultatifs
 - Public : débutant ayant suivi les chapitres 11 et 12 ; aucun prérequis de trading dérivé
 - Données des exemples et simulateurs : fictives, identifiées comme telles
 - Référence éditoriale : `docs/PLAN-PARCOURS-MARCHES-11-20.md`
@@ -371,7 +371,7 @@ Une heatmap fictive peut être interactive au survol/clic, mais elle ne doit pas
 
 ## 5. Quiz et évaluation
 
-Prévoir 10 à 12 questions, avec réponse et explication après chaque choix.
+Prévoir 12 à 13 questions, avec réponse et explication après chaque choix, en conservant une couverture équilibrée des mécanismes essentiels et des outils de contextualisation ajoutés.
 
 Répartition recommandée :
 1. Un ordre en attente est-il une transaction ?
@@ -386,8 +386,9 @@ Répartition recommandée :
 10. Dans quels cas l'OI augmente-t-il, baisse-t-il ou reste-t-il stable ?
 11. Que signifie un funding positif selon la convention du contrat étudié ?
 12. Une carte de liquidations montre-t-elle les montants réellement exécutés ?
+13. Quelle différence entre la distribution de volume du Volume Profile et la représentation du temps passé à chaque prix dans un TPO ?
 
-Le quiz doit tester la compréhension des mécanismes, pas la mémorisation brute des acronymes. Au moins trois questions doivent présenter un mini-scénario et demander une interprétation prudente.
+Le quiz doit tester la compréhension des mécanismes, pas la mémorisation brute des acronymes. Au moins trois questions doivent présenter un mini-scénario et demander une interprétation prudente. Une question doit tester le périmètre des CVD Spot et multi-venues ; une autre doit distinguer Volume Profile et TPO.
 
 ---
 
