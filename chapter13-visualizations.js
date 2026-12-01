@@ -137,12 +137,13 @@
     let cumulativeCVD = 0;
     return scenario.price.map((price, index) => {
       const oi = scenario.oi[index];
-      const deltaOI = oi - previousOI;
-      const deltaOIPercent = previousOI ? deltaOI / previousOI * 100 : 0;
+      const oiPrevious = previousOI;
+      const deltaOI = oi - oiPrevious;
+      const deltaOIPercent = oiPrevious ? deltaOI / oiPrevious * 100 : 0;
       const cvdDelta = scenario.cvdDelta[index];
       cumulativeCVD += cvdDelta;
       previousOI = oi;
-      return { index, time: "T" + (index + 1), price, oi, deltaOI, deltaOIPercent, cvdDelta, cvd: cumulativeCVD, funding: scenario.funding[index] };
+      return { index, time: "T" + (index + 1), price, oiPrevious, oi, deltaOI, deltaOIPercent, cvdDelta, cvd: cumulativeCVD, funding: scenario.funding[index] };
     });
   }
 
@@ -688,7 +689,7 @@
         oiPanel.querySelector("#m13x-oi-chart").innerHTML = renderOISVG(key);
         fillTableRows(oiPanel.querySelector("#m13x-oi-data"), rows.map(row => [
           row.time, formatPrice(row.price), formatSigned(row.cvdDelta), formatSigned(row.cvd),
-          formatNumber(row.oi), formatSigned(row.deltaOI),
+          formatNumber(row.oiPrevious), formatNumber(row.oi), formatSigned(row.deltaOI),
           (row.deltaOIPercent > 0 ? "+" : "") + row.deltaOIPercent.toLocaleString("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " %",
           (row.funding > 0 ? "+" : "") + row.funding.toLocaleString("fr-FR", { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + " %"
         ]));
@@ -709,7 +710,7 @@
       liquidationPanel.dataset.initialized = "true";
       liquidationPanel.querySelector("#m13x-liquidation-chart").innerHTML = renderLiquidationHeatmapSVG();
       const heatmap = computeLiquidationHeatmap();
-      liquidationPanel.querySelector("#m13x-liquidation-status").textContent = "Cette carte est une simulation : les zones plus lumineuses correspondent à une intensité relative plus élevée dans le modèle fictif (maximum normalisé à " + Math.max(...heatmap.values.flat()) + "/100). Aucun montant liquidé ni aucune probabilité ne sont représentés.";
+      liquidationPanel.querySelector("#m13x-liquidation-status").textContent = "Cette carte est une maquette pédagogique : les zones, générées artificiellement sans données d'exchange ni modèle de comptes ou de levier, correspondent à une intensité relative plus élevée dans le scénario fictif (maximum normalisé à " + Math.max(...heatmap.values.flat()) + "/100). Aucun montant liquidé ni aucune probabilité ne sont représentés.";
     }
 
     const vwapPanel=document.querySelector("#m13x-vwap-visual");
@@ -778,7 +779,7 @@
       + "<div class=\"m13x-scenario-controls\" role=\"group\" aria-label=\"Choisir le sens du CVD Futures et de la variation de l'Open Interest\"><button type=\"button\" data-m13x-oi-scenario=\"up-up\" aria-pressed=\"true\">CVD ↑ · OI ↑</button><button type=\"button\" data-m13x-oi-scenario=\"up-down\" aria-pressed=\"false\">CVD ↑ · OI ↓</button><button type=\"button\" data-m13x-oi-scenario=\"down-up\" aria-pressed=\"false\">CVD ↓ · OI ↑</button><button type=\"button\" data-m13x-oi-scenario=\"down-down\" aria-pressed=\"false\">CVD ↓ · OI ↓</button></div>"
       + "<h4 id=\"m13x-oi-title\" class=\"m13x-scenario-title\">CVD Futures en hausse · Open Interest en hausse</h4><div id=\"m13x-oi-chart\" class=\"m13x-chart-frame m13x-chart-wide\"></div>"
       + "<div class=\"m13x-legend m13x-market-legend\"><span><i class=\"is-price-up\"></i> Variation OI positive · expansion</span><span><i class=\"is-price-down\"></i> Variation OI négative · contraction</span><span><i class=\"is-cvd\"></i> CVD Futures cumulé</span><span><i class=\"is-vwap-day\"></i> Prix du contrat</span><span><i class=\"is-funding\"></i> Funding</span></div>"
-      + "<details class=\"m13x-data-details\"><summary>Consulter les huit observations synchronisées</summary><div class=\"m13x-table-wrap\"><table class=\"m13x-data-table\"><caption>La variation d'OI est calculée par rapport à l'observation précédente, avec un niveau initial explicite. Les unités restent séparées.</caption><thead><tr><th>Instant</th><th>Prix (USDT)</th><th>Delta Futures</th><th>CVD Futures</th><th>OI (contrats)</th><th>Δ OI (contrats)</th><th>Δ OI (%)</th><th>Funding (%)</th></tr></thead><tbody id=\"m13x-oi-data\"></tbody></table></div></details>"
+      + "<details class=\"m13x-data-details\"><summary>Consulter les huit observations synchronisées</summary><div class=\"m13x-table-wrap\"><table class=\"m13x-data-table\"><caption>La colonne « OI précédent » rend visible la base de calcul : le premier ΔOI utilise le niveau initial avant T1. Les unités restent séparées.</caption><thead><tr><th>Instant</th><th>Prix (USDT)</th><th>Delta Futures</th><th>CVD Futures</th><th>OI précédent</th><th>OI (contrats)</th><th>Δ OI (contrats)</th><th>Δ OI (%)</th><th>Funding (%)</th></tr></thead><tbody id=\"m13x-oi-data\"></tbody></table></div></details>"
       + "<p id=\"m13x-oi-explanation\" class=\"m13x-live-note\" role=\"status\" aria-live=\"polite\"></p>"
       + "<p class=\"m13x-footnote\"><strong>Comment lire sans surinterpréter :</strong> CVD positif + OI en hausse est compatible avec des ouvertures de longs agressives ; CVD négatif + OI en hausse avec des ouvertures de shorts agressives ; un OI en baisse peut accompagner des clôtures, dont le sens est seulement suggéré par le flux agressif. Ce sont des scénarios, pas une identification des comptes ni une preuve d'ouverture, de clôture ou de liquidation. Chaque contrat ouvert associe un acheteur et un vendeur. Vérifie toujours que le CVD et l'OI couvrent le même contrat ou agrégat, la même période et des unités cohérentes. Le funding est affiché séparément : il ne remplace pas cette lecture et n'identifie pas les ouvertures.</p></div>";
   }
@@ -788,7 +789,7 @@
       + "<p class=\"m13x-explain\">Une liquidation heatmap place le temps sur l'axe horizontal et le prix sur l'axe vertical. Les cellules les plus lumineuses signalent, dans le modèle, des zones où la concentration de liquidations potentielles est estimée plus forte. Les chandeliers sont superposés pour comparer le trajet du prix à ces zones.</p>"
       + "<div id=\"m13x-liquidation-chart\" class=\"m13x-chart-frame m13x-chart-wide\"></div><div class=\"m13x-heatmap-scale\" aria-label=\"Échelle d'intensité relative, du plus faible au plus élevé\"><span>Faible</span><div class=\"m13x-heatmap-gradient\"></div><span>Élevée</span></div>"
       + "<p id=\"m13x-liquidation-status\" class=\"m13x-live-note\" role=\"status\" aria-live=\"polite\"></p>"
-      + "<p class=\"m13x-footnote\">La heatmap est une distribution synthétique d'intensité relative, normalisée de 0 à 100. Elle ne représente ni des liquidations réellement exécutées, ni un montant en USD/USDT, ni une probabilité que le prix atteigne ces niveaux. Dans un modèle simplifié de contrats linéaires, les concentrations situées au-dessus du prix sont souvent associées aux positions short et celles situées en dessous aux positions long ; les conventions de marge, le levier, le type de contrat et les données de chaque plateforme peuvent modifier cette lecture. Une intensité plus forte ne garantit pas un déclenchement.</p></div>";
+      + "<p class=\"m13x-footnote\">La heatmap est une maquette visuelle : sa distribution synthétique d'intensité relative est normalisée de 0 à 100, sans données réelles de positions, de levier ou de marché. Elle ne représente ni des liquidations réellement exécutées, ni un montant en USD/USDT, ni une probabilité que le prix atteigne ces niveaux. Dans un modèle simplifié de contrats linéaires, les concentrations situées au-dessus du prix sont souvent associées aux positions short et celles situées en dessous aux positions long ; les conventions de marge, le levier, le type de contrat et les données de chaque plateforme peuvent modifier cette lecture. Une intensité plus forte ne garantit pas un déclenchement.</p></div>";
   }
 
   function vwapPanelHTML() {
