@@ -80,7 +80,7 @@
       oi: [1200, 1175, 1150, 1128, 1100, 1075, 1040, 1015],
       cvdDelta: [14, 9, -3, 13, 6, -2, 8, 12],
       funding: [0.012, 0.010, 0.008, 0.006, 0.004, 0.003, 0.002, 0.001],
-      interpretation: "Le CVD Futures monte alors que l'OI se contracte. Des acheteurs agressifs interviennent pendant que le nombre de contrats ouverts diminue : le scénario est compatible avec des rachats de shorts ou des clôtures vendeuses. Ce n'est pas une preuve : des ouvertures et clôtures opposées peuvent coexister."
+      interpretation: "Le CVD Futures monte alors que l'OI se contracte. Des acheteurs agressifs interviennent pendant que le nombre de contrats ouverts diminue : le scénario est compatible avec des rachats de shorts ou des clôtures vendeuses. Cette lecture ne permet pas d'affirmer que ces achats correspondent tous à des clôtures de shorts : des ouvertures et clôtures opposées peuvent coexister."
     },
     "down-up": {
       title: "CVD Futures en baisse · Open Interest en hausse",
@@ -555,7 +555,7 @@
       const color = bar.close >= bar.open ? COLORS.green : COLORS.red;
       return "<g><title>" + bar.time + " · OHLC : ouverture " + formatPrice(bar.open) + ", plus haut " + formatPrice(bar.high) + ", plus bas " + formatPrice(bar.low) + ", clôture " + formatPrice(bar.close) + " USDT.</title><line x1=\"" + x + "\" y1=\"" + wickTop + "\" x2=\"" + x + "\" y2=\"" + wickBottom + "\" stroke=\"#f3f7fb\" stroke-width=\"1.5\"/><rect x=\"" + (x - 8) + "\" y=\"" + candleTop + "\" width=\"16\" height=\"" + candleHeight + "\" rx=\"1\" fill=\"" + color + "\" stroke=\"#f7fbff\" stroke-width=\".7\"/></g>";
     }).join("");
-    const priceTicks = [100.50, 100.30, 100.10, 99.90, 99.70];
+    const priceTicks = [100.50, 100.30, 100.10, 99.90, 99.75];
     const yLabels = priceTicks.map(value => "<g><line x1=\"" + left + "\" y1=\"" + priceY(value) + "\" x2=\"" + right + "\" y2=\"" + priceY(value) + "\" stroke=\"#a8b7c8\" stroke-dasharray=\"2 5\" opacity=\".28\"/><text x=\"70\" y=\"" + (priceY(value) + 3) + "\" fill=\"" + COLORS.muted + "\" text-anchor=\"end\" font-size=\"10\">" + formatPrice(value) + "</text></g>").join("");
     const timeLabels = data.times.map((time, index) => index % 2 === 0 ? "<text x=\"" + (left + (index + 0.5) * cellWidth) + "\" y=\"366\" fill=\"" + COLORS.muted + "\" text-anchor=\"middle\" font-size=\"9\">" + time + "</text>" : "").join("");
     const lastPrice = BARS[BARS.length - 1].close;
