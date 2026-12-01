@@ -1,47 +1,13 @@
 (() => {
   'use strict';
-  const BASE='https://data-api.binance.vision/api/v3';
   const DAY=86400000;
   const MAX_DAYS=1000;
   const CACHE_KEY='atlas-atelier-history-v1';
-  const TIMEOUT_MS=12000;
   const RETRY_AFTER_ERROR_MS=5*60*1000;
   const SUCCESS_RECHECK_MS=6*60*60*1000;
 
-  function readRetryAfterMs(response) {
-    let header='';
-    try { header=response.headers?.get?.('Retry-After')||''; } catch {}
-    const value=String(header).trim();
-    if(!value)return null;
-    const seconds=Number(value);
-    if(Number.isFinite(seconds)&&seconds>=0)return Math.ceil(seconds*1000);
-    const date=Date.parse(value);
-    return Number.isFinite(date)?Math.max(0,date-Date.now()):null;
-  }
-
-  async function request(url) {
-    const controller=new AbortController();
-    const timeout=setTimeout(()=>controller.abort(),TIMEOUT_MS);
-    try {
-      const response=await fetch(url,{method:'GET',mode:'cors',credentials:'omit',cache:'no-store',signal:controller.signal,headers:{'Accept':'application/json'}});
-      if(!response.ok) {
-        const message=response.status===429
-          ?'La source historique limite temporairement les requêtes.'
-          :response.status===418
-            ?'Binance a temporairement bloqué les requêtes historiques depuis cette adresse IP.'
-            :'La source historique a répondu avec une erreur ('+response.status+').';
-        const error=new Error(message);
-        error.status=response.status;
-        if(response.status===418||response.status===429)error.retryAfterMs=readRetryAfterMs(response);
-        throw error;
-      }
-      const payload=await response.json();
-      if(!Array.isArray(payload))throw new Error('Format de données historiques inattendu.');
-      return payload;
-    } catch(error) {
-      if(error.name==='AbortError')throw new Error('Le téléchargement de l’historique a dépassé le délai autorisé.');
-      throw error;
-    } finally {clearTimeout(timeout);}
+  function isUtcDailyCloseTimestamp(timestamp) {
+    return Number.isSafeInteger(timestamp)&&timestamp>0&&timestamp%DAY===DAY-1;
   }
 
   function emptyCache(portfolio) {
@@ -63,7 +29,7 @@
           if(!Array.isArray(row)||row.length!==2)continue;
           const timestamp=Number(row[0]);
           const price=String(row[1]);
-          if(!Number.isSafeInteger(timestamp)||timestamp<=0||timestamp>now-1||!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||Number(price)<=0)continue;
+          if(!isUtcDailyCloseTimestamp(timestamp)||timestamp>now-1||!/^[0-9]+(?:\.[0-9]{1,8})?$/.test(price)||!Number.isFinite(Number(price))||Number(price)<=0)continue;
           byTime.set(timestamp,[timestamp,price]);
         }
         const clean=[...byTime.values()].sort((a,b)=>a[0]-b[0]).slice(-MAX_DAYS);
@@ -91,12 +57,61 @@
     catch(error) { console.warn('Atelier : cache historique non enregistré.',error); return false; }
   }
 
-  async function fetchAssetHistory(asset,startTime,now) {
-    const url=BASE+'/klines?symbol='+encodeURIComponent(asset.pair)+'&interval=1d&startTime='+Math.floor(startTime)+'&endTime='+Math.floor(now)+'&limit='+MAX_DAYS;
-    const rows=await request(url);
-    return rows.filter(row=>Array.isArray(row)&&row.length>=7)
-      .map(row=>[Number(row[6]),String(row[4])])
-      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(row[1])&&Number(row[1])>0);
+  function historyCacheNeedsBackfill(rows,rangeStart) {
+    if(!Array.isArray(rows)||!rows.length)return false;
+    const ordered=rows.slice().sort((a,b)=>Number(a[0])-Number(b[0]));
+    const firstExpectedClose=Math.floor(rangeStart/DAY)*DAY+DAY-1;
+    if(Number(ordered[0][0])>firstExpectedClose)return true;
+    return ordered.some((row,index)=>index>0&&Number(row[0])-Number(ordered[index-1][0])>DAY+60000);
+  }
+
+  async function fetchAssetHistory(asset,startTime,now,force=false) {
+    const client=window.AtlasSupabaseClient;
+    if(!client?.functions||typeof client.functions.invoke!=='function') {
+      throw new Error('La session Atelier n’est pas prête pour récupérer l’historique de marché.');
+    }
+    const {data,error}=await client.functions.invoke('market-data',{
+      body:{
+        action:'history',
+        symbols:[asset.symbol],
+        startTimeBySymbol:{[asset.symbol]:Math.max(0,Math.floor(startTime))},
+        force:force===true
+      }
+    });
+    if(error) {
+      let payload=null;
+      try { if(error.context&&typeof error.context.json==='function')payload=await error.context.json(); } catch {}
+      const wrapped=new Error(typeof payload?.message==='string'?payload.message:
+        'Le service centralisé ne peut pas récupérer l’historique de marché.');
+      const status=Number(error.context?.status||payload?.status);
+      if(Number.isInteger(status))wrapped.status=status;
+      const retry=Number(payload?.retryAfterMs);
+      if(Number.isFinite(retry)&&retry>=0)wrapped.retryAfterMs=retry;
+      throw wrapped;
+    }
+    if(!data||typeof data!=='object'||!data.candlesBySymbol||typeof data.candlesBySymbol!=='object') {
+      throw new Error('Réponse historique invalide du service centralisé.');
+    }
+    const rawRows=data.candlesBySymbol[asset.symbol];
+    const rows=Array.isArray(rawRows)?rawRows
+      .filter(row=>Array.isArray(row)&&row.length===2)
+      .map(row=>[Number(row[0]),String(row[1])])
+      .filter(row=>isUtcDailyCloseTimestamp(row[0])&&row[0]<=now-1&&/^[0-9]+(?:[.][0-9]{1,8})?$/.test(row[1])&&Number.isFinite(Number(row[1]))&&Number(row[1])>0):[];
+    const itemErrors=Array.isArray(data.errors)?data.errors.filter(item=>item&&item.symbol===asset.symbol):[];
+    return {
+      rows,
+      errors:itemErrors.map(item=>({
+        symbol:asset.symbol,
+        message:typeof item.message==='string'?item.message:'Échec de récupération de l’historique.',
+        status:Number.isInteger(item.status)?item.status:null,
+        retryAfterMs:Number.isFinite(item.retryAfterMs)?item.retryAfterMs:null
+      })),
+      source:data.sources?.[asset.symbol]||'unknown',
+      updatedAt:typeof data.updatedAt==='string'&&Number.isFinite(Date.parse(data.updatedAt))&&Date.parse(data.updatedAt)<=now
+        ?new Date(Date.parse(data.updatedAt)).toISOString():null,
+      checkedAt:typeof data.checkedAt==='string'&&Number.isFinite(Date.parse(data.checkedAt))&&Date.parse(data.checkedAt)<=now
+        ?new Date(Date.parse(data.checkedAt)).toISOString():null
+    };
   }
 
   async function getDailyHistory(portfolio,{force=false}={}) {
@@ -137,18 +152,36 @@
     let rateLimitDetected=false;
     for(const symbol of symbols) {
       const asset=assetBySymbol[symbol];
-      const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&Number.isFinite(Number(row[0]))&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))):[];
+      const existing=Array.isArray(cache.candles[symbol])?cache.candles[symbol].filter(row=>Array.isArray(row)&&row.length===2&&isUtcDailyCloseTimestamp(Number(row[0]))&&Number(row[0])<=now-1&&/^\d+(?:[.]\d{1,8})?$/.test(String(row[1]))&&Number.isFinite(Number(row[1]))&&Number(row[1])>0).sort((a,b)=>Number(a[0])-Number(b[0])):[];
       let merged=existing.filter(row=>Number(row[0])>=rangeStart&&Number(row[0])<=now-1);
       const lastClose=merged.length?Number(merged[merged.length-1][0]):0;
-      const startTime=lastClose?lastClose+1:rangeStart;
-      if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length)) {
+      const needsBackfill=historyCacheNeedsBackfill(merged,rangeStart);
+      const latestExpectedClose=todayStart-1;
+      const needsLatestClose=createdAt<=latestExpectedClose&&(!merged.length||lastClose<latestExpectedClose);
+      const repairRetryDue=(needsBackfill||needsLatestClose)&&(elapsedSinceCheck<0||elapsedSinceCheck>=RETRY_AFTER_ERROR_MS);
+      const startTime=needsBackfill?rangeStart:lastClose?lastClose+1:rangeStart;
+      if(!rateLimitDetected&&!rateLimitCooldownActive&&(shouldCheckToday||!merged.length||repairRetryDue)) {
         attemptedRefresh=true;
         try {
-          const fresh=await fetchAssetHistory(asset,startTime,now);
+          const response=await fetchAssetHistory(asset,startTime,now,force);
           const byTime=new Map(merged.map(row=>[Number(row[0]),row]));
-          fresh.forEach(row=>byTime.set(Number(row[0]),row));
-          merged=[...byTime.values()].sort((a,b)=>Number(a[0])-Number(b[0])).slice(-MAX_DAYS);
-          if(fresh.length)cache.lastSuccessAt=new Date().toISOString();
+          response.rows.forEach(row=>byTime.set(Number(row[0]),row));
+          merged=[...byTime.values()].sort((a,b)=>a[0]-b[0]).slice(-MAX_DAYS);
+          if(response.errors.length) {
+            errors.push(...response.errors);
+            if(response.errors.some(item=>item.status===418||item.status===429))rateLimitDetected=true;
+          } else if(response.rows.length) {
+            if(response.updatedAt) {
+              cache.lastSuccessAt=response.updatedAt;
+            } else {
+              errors.push({
+                symbol,
+                message:'Le service historique a retourné des clôtures sans horodatage de réception vérifiable.',
+                status:null,
+                retryAfterMs:null
+              });
+            }
+          }
         } catch(error) {
           errors.push({symbol,message:error.message,status:Number.isInteger(error.status)?error.status:null,retryAfterMs:Number.isFinite(error.retryAfterMs)?error.retryAfterMs:null});
           if(error.status===418||error.status===429)rateLimitDetected=true;

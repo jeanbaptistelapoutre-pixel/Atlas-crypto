@@ -99,7 +99,6 @@
         const localStore=window.AtlasPortfolioStore;
         const cloudStore=window.AtlasCloudPortfolioStore;
         if(!localStore||!cloudStore)throw new Error('Le service de sauvegarde Atelier ne peut pas être chargé. Rechargez la page.');
-        localStore.setUser(authenticatedUserId);
         const sync=await cloudStore.initialize(client,authenticatedUserId);
         window.AtlasInitialPortfolio=sync.portfolio;
         userEmail.textContent=session.user.email||'Compte connecté';

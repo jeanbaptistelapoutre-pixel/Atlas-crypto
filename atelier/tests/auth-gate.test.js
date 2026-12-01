@@ -45,7 +45,7 @@ function loadAuthGate({ signOutError = null, rejectSignOut = false } = {}) {
     ATLAS_SUPABASE_CONFIG_READY:Promise.resolve({url:'https://example.supabase.co',publishableKey:'sb_publishable_test_key'}),
     supabase:{createClient(){return client;}},
     AtlasPortfolioStore:{setUser(id){assignedUsers.push(id);},load(){return null;}},
-    AtlasCloudPortfolioStore:{async initialize(_client,id){initCalls.push(id);return {portfolio:null};}},
+    AtlasCloudPortfolioStore:{async initialize(_client,id){await window.AtlasPortfolioStore.setUser(id);initCalls.push(id);return {portfolio:null};}},
     location:{origin:'https://example.test',pathname:'/atelier/',reload(){reloadCount++;}},
     addEventListener(){}
   };

@@ -8,22 +8,35 @@
   let markets = [];
   let marketBySymbol = {};
   let marketsUpdatedAt = null;
+  let marketsStale = false;
+  let currentSpotSnapshot = null;
   let marketBusy = false;
+  let marketRefreshQueued = false;
+  let marketRefreshQueuedForce = false;
   let tradeSide = 'buy';
   let tradeInputMode = 'quote';
   let currentPreview = null;
   let historyInfo = null;
   let historyPoints = [];
   let historyBenchmarks = {BTC:[],ETH:[]};
+  let historyComparisons = {BTC:false,ETH:false};
+  let historyChartInteraction = null;
+  let historyChartPinned = false;
+  let historyChartPointerActive = false;
+  let historyChartSelectedIndex = -1;
   let historyRange = '30';
   let historyBusy = false;
   let historyRefreshQueued = false;
+  let historyRefreshQueuedForce = false;
   let historyError = null;
   let historyFilterSymbol = 'all';
   let historyFilterSide = 'all';
   let historyVisibleCount = 50;
   let expandedHoldingSymbol = null;
   let currentValuation = null;
+  let allocationItems = [];
+  let allocationHoveredSymbol = null;
+  let allocationPinnedSymbol = null;
 
   const setupPanel = $('#portfolio-setup');
   const dashboard = $('#portfolio-dashboard');
@@ -54,9 +67,7 @@
     marketStateText.textContent = message;
   }
   function canTrade() {
-    const receivedAt=Date.parse(marketsUpdatedAt||'');
-    const age=Date.now()-receivedAt;
-    return markets.length>0&&Number.isFinite(receivedAt)&&age>=0&&age<120000;
+    return markets.length>0&&engine.isMarketQuoteTradable(marketsUpdatedAt,marketsStale);
   }
   let portfolioSaveBusy=false;
   async function save(nextPortfolio=portfolio) {
@@ -80,10 +91,16 @@
   function renderMode() {
     setupPanel.hidden = Boolean(portfolio);
     dashboard.hidden = !portfolio;
-    const storageIssue=store.getLoadIssue();
+    const localStorageIssue=store.getLoadIssue();
+    const cloudStorageIssue=window.AtlasCloudPortfolioStore?.getState?.().localCopyWarning||null;
+    const storageIssue=localStorageIssue||cloudStorageIssue;
+    const storageUnavailable=store.isStorageUnavailable?.()===true;
     $('#storage-warning').hidden=!storageIssue;
     $('#storage-warning-text').textContent=storageIssue||'';
-    $('#setup-form').hidden=Boolean(storageIssue);
+    // Corrupt local data must be recovered explicitly. An unavailable local
+    // backup is only a warning: the cloud portfolio can still be created/used.
+    // Cloud initialization can also report a failed best-effort copy cleanup.
+    $('#setup-form').hidden=Boolean(localStorageIssue&&!storageUnavailable);
     if (portfolio) renderDashboard();
   }
 
@@ -143,62 +160,166 @@
     moreButton.hidden=rows.length>=filtered.length;
   }
 
+  function allocationColor(symbol) {
+    const colors={
+      USDC:'#8792a2',
+      BTC:'#f7931a',
+      ETH:'#8b5cf6',
+      SOL:'#14b8a6',
+      XRP:'#38bdf8',
+      BNB:'#f0b90b',
+      DOGE:'#ef6a6a',
+      ADA:'#6366f1',
+      LINK:'#ec4899'
+    };
+    return colors[symbol]||'#91a8c7';
+  }
+
+  function activeAllocationSymbol() {
+    return allocationHoveredSymbol||allocationPinnedSymbol;
+  }
+
+  function updateAllocationHighlight() {
+    const symbol=activeAllocationSymbol();
+    const item=allocationItems.find(candidate=>candidate.symbol===symbol)||null;
+    document.querySelectorAll('[data-allocation-symbol]').forEach(node=>{
+      const active=node.dataset.allocationSymbol===symbol;
+      node.classList.toggle('is-highlighted',active);
+      node.setAttribute('aria-pressed',String(node.dataset.allocationSymbol===allocationPinnedSymbol));
+    });
+    const centerShare=$('#allocation-donut-share');
+    const centerCaption=$('#allocation-donut-caption');
+    const centerDetail=$('#allocation-donut-detail');
+    const status=$('#allocation-status');
+    if(!item) {
+      centerShare.textContent='100 %';
+      centerCaption.textContent='DU PORTEFEUILLE';
+      centerDetail.textContent='';
+      status.textContent='Répartition calculée sur la valeur de marché actuelle, liquidités incluses. Survolez, sélectionnez ou touchez un actif pour voir son détail.';
+      return;
+    }
+    centerShare.textContent=fmt.formatPct(item.shareBps/100);
+    centerCaption.textContent=item.symbol;
+    centerDetail.textContent=item.quantityText;
+    status.textContent=item.name+' · '+item.quantityText+' · '+fmt.formatUsdc(item.valueMicro)+' · '+fmt.formatPct(item.shareBps/100)+' du portefeuille.';
+  }
+
+  function handleAllocationPointerOver(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node||node.contains(event.relatedTarget))return;
+    allocationHoveredSymbol=node.dataset.allocationSymbol;
+    updateAllocationHighlight();
+  }
+
+  function handleAllocationPointerOut(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node||node.contains(event.relatedTarget))return;
+    allocationHoveredSymbol=null;
+    updateAllocationHighlight();
+  }
+
+  function handleAllocationFocusIn(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node)return;
+    allocationHoveredSymbol=node.dataset.allocationSymbol;
+    updateAllocationHighlight();
+  }
+
+  function handleAllocationFocusOut(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node||node.contains(event.relatedTarget))return;
+    allocationHoveredSymbol=null;
+    updateAllocationHighlight();
+  }
+
+  function handleAllocationClick(event) {
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node)return;
+    const symbol=node.dataset.allocationSymbol;
+    allocationPinnedSymbol=allocationPinnedSymbol===symbol?null:symbol;
+    allocationHoveredSymbol=null;
+    updateAllocationHighlight();
+  }
+
   function renderAllocation(valuation) {
     const svg=$('#allocation-donut');
     const slices=$('#allocation-donut-slices');
     const list=$('#allocation-list');
     const total=$('#allocation-total');
-    const status=$('#allocation-status');
     const centerShare=$('#allocation-donut-share');
     const centerCaption=$('#allocation-donut-caption');
+    const centerDetail=$('#allocation-donut-detail');
+    const status=$('#allocation-status');
     const allocation=engine.buildPortfolioAllocation(portfolio,valuation);
     if(!allocation.complete) {
+      allocationItems=[];
+      allocationPinnedSymbol=null;allocationHoveredSymbol=null;
       slices.innerHTML='';
       centerShare.textContent='—';
       centerCaption.textContent='COURS INCOMPLETS';
+      centerDetail.textContent='';
       list.innerHTML='<div class="allocation-unavailable">Répartition indisponible tant que tous les cours nécessaires ne sont pas reçus.</div>';
       total.textContent='Indisponible';
       svg.setAttribute('aria-label','Répartition indisponible : valorisation partielle.');
       status.textContent='Aucune pondération approximative n’est affichée. Les positions dont le cours manque restent exclues jusqu’à la réception de données complètes.';
       return;
     }
-    const colors={
-      USDC:'#848e9c',BTC:'#2962ff',ETH:'#4777e8',SOL:'#5e8be8',XRP:'#739de0',
-      BNB:'#87add8',DOGE:'#9bbbd3',ADA:'#aec9ce',LINK:'#c0d7d9'
-    };
     const names=Object.fromEntries(window.AtlasMarketData.assets.map(asset=>[asset.symbol,asset.name]));
     const items=[...allocation.items].sort((a,b)=>{
       const left=BigInt(a.valueMicro),right=BigInt(b.valueMicro);
       return left===right?0:left>right?-1:1;
     });
-    const colorFor=symbol=>colors[symbol]||'#91a8c7';
-    const aria=items.map(item=>(item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol))+' '+fmt.formatPct(item.shareBps/100)).join(', ');
+    allocationHoveredSymbol=null;
+    allocationItems=items.map(item=>{
+      const holding=portfolio.assets[item.symbol];
+      const quantityText=item.symbol==='USDC'
+        ?fmt.formatUsdc(item.valueMicro)+' disponibles'
+        :fmt.formatQty(engine.unitsToString(holding?.quantityUnits||'0',8,8),8)+' '+item.symbol;
+      return {
+        ...item,
+        name:item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol),
+        color:allocationColor(item.symbol),
+        quantityText
+      };
+    });
+    if(!allocationItems.some(item=>item.symbol===allocationPinnedSymbol))allocationPinnedSymbol=null;
+    if(!allocationItems.some(item=>item.symbol===allocationHoveredSymbol))allocationHoveredSymbol=null;
+    const aria=allocationItems.map(item=>item.name+' '+fmt.formatPct(item.shareBps/100)).join(', ');
     const radius=79;
     const circumference=2*Math.PI*radius;
+    const separator=1.8;
     let offset=0;
-    slices.innerHTML=items.map(item=>{
+    slices.innerHTML=allocationItems.map(item=>{
       const length=circumference*item.shareBps/10000;
-      const color=colorFor(item.symbol);
-      const circle='<circle class="allocation-donut-slice" cx="110" cy="110" r="'+radius+'" fill="none" stroke="'+color+'" stroke-width="27" stroke-dasharray="'+length.toFixed(3)+' '+(circumference-length).toFixed(3)+'" stroke-dashoffset="'+(-offset).toFixed(3)+'"/>';
+      const visibleLength=Math.max(0.12,length-separator);
+      const circle='<circle class="allocation-donut-slice" data-allocation-symbol="'+fmt.escapeHtml(item.symbol)+'" role="button" tabindex="0" aria-label="'+fmt.escapeHtml(item.name+' · '+item.quantityText+' · '+fmt.formatUsdc(item.valueMicro)+' · '+fmt.formatPct(item.shareBps/100))+'" aria-pressed="'+String(item.symbol===allocationPinnedSymbol)+'" cx="110" cy="110" r="'+radius+'" fill="none" stroke="'+item.color+'" stroke-width="27" stroke-linecap="butt" stroke-dasharray="'+visibleLength.toFixed(3)+' '+(circumference-visibleLength).toFixed(3)+'" stroke-dashoffset="'+(-offset).toFixed(3)+'"><title>'+fmt.escapeHtml(item.name+' · '+fmt.formatPct(item.shareBps/100))+'</title></circle>';
       offset+=length;
       return circle;
     }).join('');
     centerShare.textContent='100 %';
     centerCaption.textContent='DU PORTEFEUILLE';
-    list.innerHTML=items.map(item=>{
-      const color=colorFor(item.symbol);
-      const name=item.symbol==='USDC'?'Liquidités':(names[item.symbol]||item.symbol);
-      return '<div class="allocation-item"><span class="allocation-dot" style="background:'+color+'" aria-hidden="true"></span><div class="allocation-name"><strong>'+fmt.escapeHtml(name)+'</strong><small>'+fmt.escapeHtml(item.symbol)+'</small></div><div class="allocation-values"><strong>'+fmt.formatPct(item.shareBps/100)+'</strong><small>'+fmt.formatUsdc(item.valueMicro)+'</small></div></div>';
-    }).join('');
+    centerDetail.textContent='';
+    list.innerHTML=allocationItems.map(item=>
+      '<button class="allocation-item" type="button" data-allocation-symbol="'+fmt.escapeHtml(item.symbol)+'" aria-pressed="'+String(item.symbol===allocationPinnedSymbol)+'" title="'+fmt.escapeHtml(item.name+' · '+item.quantityText)+'">'+
+        '<span class="allocation-dot" style="background:'+item.color+'" aria-hidden="true"></span>'+
+        '<span class="allocation-name"><strong>'+fmt.escapeHtml(item.name)+'</strong><small>'+fmt.escapeHtml(item.symbol)+'</small><small class="allocation-quantity">'+fmt.escapeHtml(item.quantityText)+'</small></span>'+
+        '<span class="allocation-values"><strong>'+fmt.formatPct(item.shareBps/100)+'</strong><small>'+fmt.formatUsdc(item.valueMicro)+'</small></span>'+
+      '</button>'
+    ).join('');
     total.textContent=fmt.formatUsdc(allocation.totalValueMicro);
-    svg.setAttribute('aria-label','Répartition du portefeuille : '+aria+'. Total : '+fmt.formatUsdc(allocation.totalValueMicro)+'.');
-    status.textContent='Répartition calculée sur la valeur de marché actuelle, liquidités incluses. Les pondérations sont arrondies au centième et totalisent exactement 100,00 %.';
+    svg.setAttribute('aria-label','Répartition interactive du portefeuille : '+aria+'. Total : '+fmt.formatUsdc(allocation.totalValueMicro)+'.');
+    updateAllocationHighlight();
   }
 
   function renderDashboard() {
     if (!portfolio) return;
     marketBySymbol = Object.fromEntries(markets.map(item => [item.symbol,item]));
     const valuation = engine.valuePortfolio(portfolio,marketBySymbol);
+    currentSpotSnapshot=engine.buildCurrentPortfolioPoint(
+      valuation,
+      marketsUpdatedAt,
+      {stale:marketsStale||!canTrade()}
+    );
     $('#cash-balance').textContent = fmt.formatUsdc(portfolio.cashMicro);
     $('#realized-pnl').textContent = formatSignedMicro(portfolio.realizedPnlMicro);
     $('#realized-pnl').className = pnlClass(portfolio.realizedPnlMicro);
@@ -222,11 +343,17 @@
     const cloudState=window.AtlasCloudPortfolioStore.getState();
     const syncLabel=cloudState.localCopyWarning?'Synchronisé en ligne · copie locale indisponible':'Synchronisé avec votre compte Atelier';
     $('#portfolio-storage-note').textContent='◈ '+syncLabel+' · Capital initial : '+fmt.formatUsdc(portfolio.initialCapitalMicro);
+    if(historyPoints.some(point=>point.kind==='daily-close'))renderPerformancePanel();
+  }
+
+  function historyRangeLatestTimestamp() {
+    const latestHistory=historyPoints[historyPoints.length-1]?.timestamp||0;
+    return Math.max(latestHistory,currentSpotSnapshot?.timestamp||0);
   }
 
   function visibleHistoryPoints() {
     if(historyRange==='all'||!historyPoints.length)return historyPoints;
-    const latest=historyPoints[historyPoints.length-1].timestamp;
+    const latest=historyRangeLatestTimestamp();
     const cutoff=latest-Number(historyRange)*86400000;
     const filtered=historyPoints.filter(point=>point.timestamp>=cutoff);
     return filtered.length?filtered:[historyPoints[historyPoints.length-1]];
@@ -235,9 +362,109 @@
   function visibleBenchmarkPoints(points) {
     if(!points?.length||!historyPoints.length)return [];
     if(historyRange==='all')return points;
-    const latest=historyPoints[historyPoints.length-1].timestamp;
+    const latest=historyRangeLatestTimestamp();
     const cutoff=latest-Number(historyRange)*86400000;
     return points.filter(point=>point.timestamp>=cutoff&&point.timestamp<=latest);
+  }
+
+  function clearHistoryChartSelection() {
+    const tooltip=$('#performance-chart-tooltip');
+    const crosshair=$('#history-chart-crosshair');
+    if(tooltip)tooltip.hidden=true;
+    if(crosshair)crosshair.style.display='none';
+    historyChartSelectedIndex=-1;
+  }
+
+  function renderHistoryChartSelection(index) {
+    const state=historyChartInteraction;
+    if(!state||!state.portfolioPoints.length)return;
+    const selectedIndex=Math.max(0,Math.min(state.portfolioPoints.length-1,index));
+    const point=state.portfolioPoints[selectedIndex];
+    const x=state.xAt(point.timestamp);
+    const value=Number(BigInt(point.valueMicro))/1e6;
+    const y=state.yAt(value);
+    const svg=$('#performance-chart');
+    const wrap=$('.performance-chart-wrap');
+    const tooltip=$('#performance-chart-tooltip');
+    const crosshair=$('#history-chart-crosshair');
+    if(!svg||!wrap||!tooltip||!crosshair)return;
+
+    const vertical=crosshair.querySelector('#history-chart-crosshair-line');
+    const atlasDot=crosshair.querySelector('[data-crosshair-series="portfolio"]');
+    if(vertical){vertical.setAttribute('x1',x.toFixed(2));vertical.setAttribute('x2',x.toFixed(2));}
+    if(atlasDot){atlasDot.setAttribute('cx',x.toFixed(2));atlasDot.setAttribute('cy',y.toFixed(2));atlasDot.style.display='';}
+
+    const isSpot=point.kind==='spot-current';
+    const rows=['<div class="chart-tooltip-row atlas"><span>Portefeuille Atlas'+(isSpot?' · Spot':'')+'</span><strong>'+fmt.escapeHtml(fmt.formatUsdc(point.valueMicro))+'</strong></div>'];
+    for(const symbol of ['BTC','ETH']) {
+      const dot=crosshair.querySelector('[data-crosshair-series="'+symbol.toLowerCase()+'"]');
+      const benchmark=state.benchmarkByTime[symbol].get(point.timestamp);
+      if(dot) {
+        if(historyComparisons[symbol]&&benchmark!==undefined) {
+          const benchmarkY=state.yAt(Number(BigInt(benchmark))/1e6);
+          dot.setAttribute('cx',x.toFixed(2));dot.setAttribute('cy',benchmarkY.toFixed(2));dot.style.display='';
+        } else dot.style.display='none';
+      }
+      if(historyComparisons[symbol]&&benchmark!==undefined) {
+        const name=symbol==='BTC'?'Bitcoin':'Ethereum';
+        rows.push('<div class="chart-tooltip-row '+symbol.toLowerCase()+'"><span>'+name+' · achat-conservation</span><strong>'+fmt.escapeHtml(fmt.formatUsdc(benchmark))+'</strong></div>');
+      }
+    }
+    const initialCapital=BigInt(state.initialCapitalMicro);
+    const changePct=initialCapital>0n
+      ?Number(BigInt(point.valueMicro)-initialCapital)/Number(initialCapital)*100
+      :null;
+    const changeClass=changePct===null?'':changePct>0?'positive':changePct<0?'negative':'';
+    const dateText=isSpot
+      ?state.localDateFormatter.format(new Date(point.timestamp))
+      :state.dateFormatter.format(new Date(point.timestamp));
+    const dateLabel=isSpot
+      ?(point.stale?'Dernière valorisation disponible · cours en cache':'Dernière valorisation Spot reçue')
+      :dateText+' · clôture UTC';
+    const dateDetail=isSpot?dateText+' · heure locale':'';
+    tooltip.innerHTML='<div class="chart-tooltip-date">'+fmt.escapeHtml(dateLabel)+'</div>'+
+      (dateDetail?'<div class="chart-tooltip-date chart-tooltip-subdate">'+fmt.escapeHtml(dateDetail)+'</div>':'')+rows.join('')+
+      '<div class="chart-tooltip-change '+changeClass+'">Évolution depuis la création : '+(changePct===null?'—':fmt.escapeHtml(fmt.formatPct(changePct)))+'</div>';
+    tooltip.hidden=false;
+
+    const svgRect=svg.getBoundingClientRect();
+    const wrapRect=wrap.getBoundingClientRect();
+    const screenX=svgRect.left+x/state.width*svgRect.width;
+    const screenY=svgRect.top+y/state.height*svgRect.height;
+    const localX=screenX-wrapRect.left+wrap.scrollLeft;
+    const localY=screenY-wrapRect.top+wrap.scrollTop;
+    const minLeft=wrap.scrollLeft+8;
+    const maxLeft=Math.max(minLeft,wrap.scrollLeft+wrap.clientWidth-tooltip.offsetWidth-8);
+    let left=localX+14;
+    if(left>maxLeft)left=localX-tooltip.offsetWidth-14;
+    left=Math.max(minLeft,Math.min(left,maxLeft));
+    const minTop=wrap.scrollTop+8;
+    const maxTop=Math.max(minTop,wrap.scrollTop+wrap.clientHeight-tooltip.offsetHeight-8);
+    let top=localY-tooltip.offsetHeight-14;
+    if(top<minTop)top=localY+14;
+    top=Math.max(minTop,Math.min(top,maxTop));
+    tooltip.style.left=Math.round(left)+'px';
+    tooltip.style.top=Math.round(top)+'px';
+    historyChartSelectedIndex=selectedIndex;
+  }
+
+  function selectHistoryChartAt(clientX) {
+    const state=historyChartInteraction;
+    const svg=$('#performance-chart');
+    if(!state||!svg)return false;
+    const rect=svg.getBoundingClientRect();
+    if(!rect.width)return false;
+    const viewX=(clientX-rect.left)/rect.width*state.width;
+    if(viewX<state.left||viewX>state.width-state.right)return false;
+    const ratio=(viewX-state.left)/state.plotWidth;
+    const targetTime=state.firstTimestamp+ratio*(state.lastTimestamp-state.firstTimestamp);
+    let nearestIndex=0,nearestDistance=Infinity;
+    state.portfolioPoints.forEach((point,index)=>{
+      const distance=Math.abs(point.timestamp-targetTime);
+      if(distance<nearestDistance){nearestDistance=distance;nearestIndex=index;}
+    });
+    renderHistoryChartSelection(nearestIndex);
+    return true;
   }
 
   function formatSeriesReturn(points) {
@@ -264,6 +491,8 @@
     const svg=$('#performance-chart');
     const chartState=$('#history-chart-state');
     const chartWrap=$('.performance-chart-wrap');
+    historyChartInteraction=null;historyChartPinned=false;historyChartPointerActive=false;clearHistoryChartSelection();
+
     const visible=visibleHistoryPoints();
     const visibleDaily=visible.filter(point=>point.kind==='daily-close');
     const maturity=$('#history-maturity');
@@ -274,6 +503,7 @@
     const maturityBar=$('#history-maturity-bar');
     const hasDailyClose=visibleDaily.length>0;
     const hasTwoDailyCloses=visibleDaily.length>=2;
+
     maturity.hidden=!hasDailyClose;
     const maturityValue=Math.min(visibleDaily.length,2);
     if(hasDailyClose) {
@@ -283,9 +513,10 @@
       maturityTrack.setAttribute('aria-valuetext',visibleDaily.length+' clôture(s) complète(s) sur la période sélectionnée');
       maturityBar.style.width=(maturityValue/2*100)+'%';
       maturityDetail.textContent=hasTwoDailyCloses
-        ?'Le rendement et le drawdown Atlas peuvent être calculés sur les clôtures disponibles. Les benchmarks BTC et ETH nécessitent aussi au moins deux dates UTC communes avec leurs cours respectifs.'
-        :'Une deuxième clôture journalière complète est nécessaire pour calculer un rendement et un drawdown sur cette période. Les benchmarks demandent également deux clôtures communes avec BTC et ETH.';
+        ?'Le rendement et le drawdown Atlas sont calculés sur les clôtures disponibles. Le dernier point Spot est un instantané distinct, actualisé avec les cours reçus. Les comparaisons BTC et ETH restent facultatives.'
+        :'Une deuxième clôture journalière complète est nécessaire pour calculer le rendement et le drawdown Atlas. Le dernier point Spot, lorsqu’il est disponible, reste distinct des clôtures.';
     }
+
     const visibleBtc=visibleBenchmarkPoints(historyBenchmarks.BTC?.points||[]);
     const visibleEth=visibleBenchmarkPoints(historyBenchmarks.ETH?.points||[]);
     panel.hidden=!hasDailyClose;
@@ -293,16 +524,27 @@
     chartState.hidden=!hasDailyClose||hasTwoDailyCloses;
     chartWrap.hidden=!hasTwoDailyCloses;
     $('#export-track-record').disabled=!historyPoints.some(point=>point.kind==='daily-close');
-    const legendAvailability={portfolio:hasTwoDailyCloses,btc:hasTwoDailyCloses&&visibleBtc.length>=2,eth:hasTwoDailyCloses&&visibleEth.length>=2};
-    document.querySelectorAll('[data-legend-series]').forEach(item=>{
-      item.hidden=!legendAvailability[item.dataset.legendSeries];
+
+    const legendAvailability={BTC:hasTwoDailyCloses&&visibleBtc.length>=2,ETH:hasTwoDailyCloses&&visibleEth.length>=2};
+    document.querySelectorAll('[data-toggle-series]').forEach(button=>{
+      const symbol=button.dataset.toggleSeries;
+      const available=Boolean(legendAvailability[symbol]);
+      button.hidden=!available;
+      button.disabled=!available;
+      button.setAttribute('aria-pressed',String(Boolean(historyComparisons[symbol])));
+    });
+    document.querySelectorAll('[data-benchmark-stat]').forEach(card=>{
+      const symbol=card.dataset.benchmarkStat.toUpperCase();
+      card.hidden=!historyComparisons[symbol]||!legendAvailability[symbol];
     });
     document.querySelectorAll('[data-history-range]').forEach(button=>{
       const active=button.dataset.historyRange===historyRange;
       button.classList.toggle('active',active);
       button.setAttribute('aria-pressed',String(active));
     });
+
     if(!hasDailyClose) {
+      historyChartInteraction=null;historyChartPinned=false;clearHistoryChartSelection();
       $('#history-points').textContent='0';
       $('#history-return').textContent='—';
       $('#history-return').className='';
@@ -331,9 +573,18 @@
       return;
     }
 
-    const commonBenchmarkDates=new Set(visibleBtc.map(point=>point.timestamp));
+    const selectedBenchmarks=[
+      {symbol:'BTC',label:'Bitcoin',points:visibleBtc},
+      {symbol:'ETH',label:'Ethereum',points:visibleEth}
+    ].filter(item=>historyComparisons[item.symbol]&&item.points.length>=2);
+    const commonBenchmarkDates=new Set(visibleDaily.map(point=>point.timestamp));
+    selectedBenchmarks.forEach(item=>{
+      const dates=new Set(item.points.map(point=>point.timestamp));
+      for(const timestamp of commonBenchmarkDates)if(!dates.has(timestamp))commonBenchmarkDates.delete(timestamp);
+    });
     const comparablePortfolio=visibleDaily.filter(point=>commonBenchmarkDates.has(point.timestamp));
-    const hasComparableWindow=comparablePortfolio.length>=2&&visibleBtc.length>=2&&visibleEth.length>=2;
+    const hasComparableWindow=selectedBenchmarks.length>0&&comparablePortfolio.length>=2;
+    const comparisonNames=selectedBenchmarks.map(item=>item.label).join(' et ');
     const returnPoints=hasComparableWindow?comparablePortfolio:visibleDaily;
     const summary=engine.summarizeDailyPerformance(returnPoints);
     const periodReturn=summary.periodReturnPct;
@@ -346,29 +597,60 @@
     const preciseRangeLabel=historyRange==='all'&&hasComparableWindow&&!historyInfo?.truncated
       ?'Depuis la première clôture UTC commune'
       :rangeLabel;
-    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · portefeuille Atlas comparé aux dates communes BTC/ETH':' · valeur totale du portefeuille Atlas')+(periodReturn===null?' · deux clôtures complètes requises':'');
+    $('#history-range-label').textContent=preciseRangeLabel+(hasComparableWindow?' · clôtures UTC communes avec '+comparisonNames:' · clôtures UTC du portefeuille Atlas')+(periodReturn===null?' · deux clôtures complètes requises':'');
     $('#history-points').textContent=String(visibleDaily.length);
 
     const drawdownAvailable=summary.maxDrawdownPct!==null;
     $('#history-drawdown').textContent=drawdownAvailable?fmt.formatPct(summary.maxDrawdownPct):'—';
     $('#history-drawdown').className=drawdownAvailable&&summary.maxDrawdownPct<0?'negative':'';
-    $('#history-drawdown-label').textContent=drawdownAvailable?(hasComparableWindow?'Même période que le rendement':'Sur les clôtures journalières affichées'):'Deux clôtures complètes requises';
-    renderBenchmarkReturn('#benchmark-btc-return',visibleBtc);
-    renderBenchmarkReturn('#benchmark-eth-return',visibleEth);
+    $('#history-drawdown-label').textContent=drawdownAvailable?(hasComparableWindow?'Même période UTC que '+comparisonNames:'Sur les clôtures journalières affichées'):'Deux clôtures complètes requises';
+    if(historyComparisons.BTC&&visibleBtc.length>=2)renderBenchmarkReturn('#benchmark-btc-return',visibleBtc);
+    if(historyComparisons.ETH&&visibleEth.length>=2)renderBenchmarkReturn('#benchmark-eth-return',visibleEth);
+
+    const liveSpot= currentSpotSnapshot&&currentSpotSnapshot.timestamp>visibleDaily[visibleDaily.length-1].timestamp
+      ?currentSpotSnapshot:null;
+    const buildLiveBenchmarkPoint=symbol=>{
+      if(!liveSpot)return null;
+      const reference=historyBenchmarks[symbol];
+      const market=marketBySymbol[symbol];
+      if(!reference?.basePrice||!market?.price)return null;
+      return engine.buildCurrentBenchmarkPoint(
+        portfolio.initialCapitalMicro,
+        reference.basePrice,
+        market.price,
+        liveSpot.timestamp,
+        {stale:liveSpot.stale}
+      );
+    };
+    const liveBtc=historyComparisons.BTC?buildLiveBenchmarkPoint('BTC'):null;
+    const liveEth=historyComparisons.ETH?buildLiveBenchmarkPoint('ETH'):null;
+    const visibleBtcChart=liveBtc?[...visibleBtc,liveBtc]:visibleBtc;
+    const visibleEthChart=liveEth?[...visibleEth,liveEth]:visibleEth;
+    const chartPortfolioPoints=liveSpot?[...visibleDaily,liveSpot]:visibleDaily;
+
+    $('#history-method-note').textContent=(liveSpot
+      ?'La courbe Atlas montre les clôtures UTC complètes. Le dernier point, relié en pointillés, correspond à la dernière valorisation calculée avec les cours Spot reçus'+(liveSpot.stale?' (cours en cache).':'.')+' '
+      :'La courbe Atlas représente la valeur totale du portefeuille aux clôtures UTC complètes. ')+
+      (selectedBenchmarks.length
+        ?'Comparaison : '+selectedBenchmarks.map(item=>item.label+' · achat-conservation fictif').join(' et ')+'. Les derniers points Spot des comparaisons sont également indiqués lorsqu’ils sont disponibles.'
+        :'Les comparaisons BTC et ETH restent facultatives et masquées par défaut.');
 
     if(!hasTwoDailyCloses) {
       svg.innerHTML='';
       chartState.querySelector('strong').textContent='La courbe apparaîtra après la prochaine clôture UTC complète.';
-      chartState.querySelector('p').textContent='La série Atlas représente la valeur totale du portefeuille à chaque clôture journalière. Aucun segment intermédiaire n’est inventé entre deux observations.';
+      chartState.querySelector('p').textContent='La série Atlas représente la valeur totale du portefeuille à chaque clôture journalière. Le dernier instantané Spot, lorsqu’il est disponible, sera affiché séparément et relié en pointillés. Aucun point intermédiaire n’est inventé.';
     } else {
       const series=[
-        {points:visibleDaily,lineClass:'chart-line',pointClass:'chart-last-point',label:'Portefeuille Atlas'},
-        {points:visibleBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc',label:'Bitcoin · achat-conservation'},
-        {points:visibleEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth',label:'Ethereum · achat-conservation'}
+        {symbol:'portfolio',points:visibleDaily,livePoint:liveSpot,lineClass:'chart-line',pointClass:'chart-last-point',label:'Portefeuille Atlas',liveLinkClass:'chart-live-link',livePointClass:'chart-current-point'},
+        ...(historyComparisons.BTC?[{symbol:'btc',points:visibleBtc,livePoint:liveBtc,lineClass:'chart-line-btc',pointClass:'chart-last-point-btc',label:'Bitcoin · achat-conservation',liveLinkClass:'chart-live-link-btc',livePointClass:'chart-current-point-btc'}]:[]),
+        ...(historyComparisons.ETH?[{symbol:'eth',points:visibleEth,livePoint:liveEth,lineClass:'chart-line-eth',pointClass:'chart-last-point-eth',label:'Ethereum · achat-conservation',liveLinkClass:'chart-live-link-eth',livePointClass:'chart-current-point-eth'}]:[])
       ].filter(item=>item.points.length>=2);
-      const allPoints=series.flatMap(item=>item.points);
+      const allPoints=series.flatMap(item=>[...item.points,...(item.livePoint?[item.livePoint]:[])]);
       const firstTimestamp=visibleDaily[0].timestamp;
-      const lastTimestamp=visibleDaily[visibleDaily.length-1].timestamp;
+      const lastTimestamp=Math.max(
+        visibleDaily[visibleDaily.length-1].timestamp,
+        ...series.map(item=>item.livePoint?.timestamp||0)
+      );
       const width=1000,height=310,left=150,right=30,top=24,bottom=48;
       const plotWidth=width-left-right,plotHeight=height-top-bottom;
       const xAt=timestamp=>left+(lastTimestamp===firstTimestamp?plotWidth/2:(timestamp-firstTimestamp)/(lastTimestamp-firstTimestamp)*plotWidth);
@@ -397,29 +679,54 @@
         const newSegment=!previous||point.timestamp-previous.timestamp>129600000;
         return (newSegment?'M':'L')+xAt(point.timestamp).toFixed(2)+' '+yAt(Number(BigInt(point.valueMicro))/1e6).toFixed(2);
       }).join(' ');
-      const uniqueDates=[];
-      const seenDates=new Set();
+
+      const axisPoints=[];
+      const dateIndexes=new Map();
       for(const point of visibleDaily) {
         const dateKey=new Date(point.timestamp).toISOString().slice(0,10);
-        if(!seenDates.has(dateKey)){seenDates.add(dateKey);uniqueDates.push(point);}
+        if(!dateIndexes.has(dateKey)) {
+          dateIndexes.set(dateKey,axisPoints.length);
+          axisPoints.push(point);
+        }
       }
-      const tickIndexes=[...new Set([0,Math.floor((uniqueDates.length-1)/3),Math.floor((uniqueDates.length-1)*2/3),uniqueDates.length-1])].sort((a,b)=>a-b);
+      if(liveSpot) {
+        const dateKey=new Date(liveSpot.timestamp).toISOString().slice(0,10);
+        if(dateIndexes.has(dateKey))axisPoints[dateIndexes.get(dateKey)]=liveSpot;
+        else axisPoints.push(liveSpot);
+      }
+      const tickIndexes=[...new Set([0,Math.floor((axisPoints.length-1)/3),Math.floor((axisPoints.length-1)*2/3),axisPoints.length-1])].sort((a,b)=>a-b);
       const crossesYear=new Date(firstTimestamp).getUTCFullYear()!==new Date(lastTimestamp).getUTCFullYear();
       const dateFormatter=new Intl.DateTimeFormat('fr-FR',{day:'2-digit',month:'short',...(crossesYear?{year:'numeric'}:{}),timeZone:'UTC'});
       const dates=tickIndexes.map(index=>{
-        const point=uniqueDates[index];
-        const label=dateFormatter.format(new Date(point.timestamp));
-        return '<text x="'+xAt(point.timestamp).toFixed(2)+'" y="'+(height-12)+'" class="chart-axis-label" text-anchor="middle">'+label+'</text>';
+        const point=axisPoints[index];
+        const label=dateFormatter.format(new Date(point.timestamp))+(point.kind==='spot-current'?' · Spot':'');
+        return '<text x="'+xAt(point.timestamp).toFixed(2)+'" y="'+(height-12)+'" class="chart-axis-label" text-anchor="middle">'+fmt.escapeHtml(label)+'</text>';
       }).join('');
-      let chart='<title>Valeur du portefeuille aux clôtures journalières UTC</title><defs><linearGradient id="atelier-history-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2962ff" stop-opacity=".22"/><stop offset="100%" stop-color="#2962ff" stop-opacity="0"/></linearGradient></defs>'+grid;
-      const portfolioPath=pathFor(visibleDaily);
+
+      let chart='<title>Valeur du portefeuille aux clôtures UTC et dernier instantané Spot</title><defs><linearGradient id="atelier-history-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2962ff" stop-opacity=".22"/><stop offset="100%" stop-color="#2962ff" stop-opacity="0"/></linearGradient></defs>'+grid;
       const firstPortfolio=visibleDaily[0],lastPortfolio=visibleDaily[visibleDaily.length-1];
+      const portfolioPath=pathFor(visibleDaily);
       const portfolioHasGaps=visibleDaily.some((point,index)=>index>0&&point.timestamp-visibleDaily[index-1].timestamp>129600000);
       if(!portfolioHasGaps) {
         const area=portfolioPath+' L '+xAt(lastPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' L '+xAt(firstPortfolio.timestamp).toFixed(2)+' '+(top+plotHeight)+' Z';
         chart+='<path d="'+area+'" fill="url(#atelier-history-fill)"/>';
       }
+
       const tooltipDateFormatter=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeZone:'UTC'});
+      const tooltipLocalDateFormatter=new Intl.DateTimeFormat('fr-FR',{dateStyle:'medium',timeStyle:'short'});
+      historyChartInteraction={
+        portfolioPoints:chartPortfolioPoints,
+        benchmarkByTime:{
+          BTC:new Map(visibleBtcChart.map(point=>[point.timestamp,point.valueMicro])),
+          ETH:new Map(visibleEthChart.map(point=>[point.timestamp,point.valueMicro]))
+        },
+        width,height,left,right,top,bottom,plotWidth,plotHeight,firstTimestamp,lastTimestamp,xAt,yAt,
+        dateFormatter:tooltipDateFormatter,
+        localDateFormatter:tooltipLocalDateFormatter,
+        initialCapitalMicro:portfolio.initialCapitalMicro
+      };
+      historyChartPinned=false;historyChartPointerActive=false;clearHistoryChartSelection();
+
       for(const item of series) {
         const linePath=pathFor(item.points);
         const latest=item.points[item.points.length-1];
@@ -431,35 +738,63 @@
           return '<circle cx="'+x+'" cy="'+y+'" r="7" class="chart-hit-area"><title>'+fmt.escapeHtml(detail)+'</title></circle>';
         }).join('');
         chart+='<circle cx="'+xAt(latest.timestamp).toFixed(2)+'" cy="'+yAt(Number(BigInt(latest.valueMicro))/1e6).toFixed(2)+'" r="4" class="'+item.pointClass+'"/>';
+        if(item.livePoint) {
+          const previous=item.points[item.points.length-1];
+          const linkClass=item.livePoint.stale?item.liveLinkClass+' chart-live-link-stale':item.liveLinkClass;
+          const liveX=xAt(item.livePoint.timestamp),liveY=yAt(Number(BigInt(item.livePoint.valueMicro))/1e6);
+          chart+='<path d="M '+xAt(previous.timestamp).toFixed(2)+' '+yAt(Number(BigInt(previous.valueMicro))/1e6).toFixed(2)+' L '+liveX.toFixed(2)+' '+liveY.toFixed(2)+'" class="'+linkClass+'"><title>Liaison visuelle vers le dernier cours Spot reçu · aucune valeur intermédiaire calculée</title></path>';
+          chart+='<circle cx="'+liveX.toFixed(2)+'" cy="'+liveY.toFixed(2)+'" r="7" class="'+item.livePointClass+(item.livePoint.stale?' chart-current-point-stale':'')+'"><title>Dernière valorisation Spot : '+fmt.escapeHtml(fmt.formatUsdc(item.livePoint.valueMicro))+'</title></circle>';
+        }
       }
+
+      chart+='<rect x="'+left+'" y="'+top+'" width="'+plotWidth+'" height="'+plotHeight+'" class="chart-interaction-surface"/>';
+      chart+='<g id="history-chart-crosshair" class="chart-crosshair" style="display:none" aria-hidden="true"><line id="history-chart-crosshair-line" x1="0" x2="0" y1="'+top+'" y2="'+(top+plotHeight)+'" class="chart-crosshair-line"/><circle data-crosshair-series="portfolio" r="6" class="chart-crosshair-point"/>'+
+        (historyComparisons.BTC&&visibleBtcChart.length>=2?'<circle data-crosshair-series="btc" r="5" class="chart-crosshair-point-btc"/>':'')+
+        (historyComparisons.ETH&&visibleEthChart.length>=2?'<circle data-crosshair-series="eth" r="5" class="chart-crosshair-point-eth"/>':'')+
+        '</g>';
       svg.innerHTML=chart+dates;
-      svg.setAttribute('aria-label','Valeur du portefeuille Atlas et benchmarks achat-conservation BTC/ETH aux clôtures journalières UTC, en USDC.');
+      svg.setAttribute('aria-label','Graphique interactif de la valeur totale du portefeuille Atlas aux clôtures UTC et au dernier instantané Spot'+(selectedBenchmarks.length?' avec comparaison '+comparisonNames:'')+', en USDC.');
     }
 
     const notices=[];
     if(historyInfo?.truncated)notices.push('Affichage limité aux 1 000 dernières clôtures journalières.');
     if(historyInfo?.errors?.length)notices.push('Données historiques manquantes pour '+historyInfo.errors.map(item=>item.symbol).join(', ')+'. Certains jours peuvent être absents.');
     if(!notices.length)notices.push('La courbe Atlas est reconstruite à partir des transactions et des clôtures Binance Spot UTC.');
-    notices.push('Benchmarks : achat-conservation fictif du capital initial au premier cours de clôture UTC complet commun disponible après création du portefeuille. Le rendement Atlas et les benchmarks sont comparés sur les mêmes clôtures UTC.');
+    if(liveSpot) {
+      notices.push('Dernier instantané Spot : '+fmt.formatUsdc(liveSpot.valueMicro)+' · '+fmt.formatDate(new Date(liveSpot.timestamp).toISOString())+(liveSpot.stale?' · cours en cache, valeur non garantie à cet instant.':' · cours reçus récemment.'));
+      notices.push('Le trait en pointillés relie la dernière clôture complète au dernier instantané reçu ; aucun prix intermédiaire n’est inventé.');
+    } else if(currentSpotSnapshot&&currentSpotSnapshot.timestamp<=visibleDaily[visibleDaily.length-1].timestamp) {
+      notices.push('Le dernier cours Spot reçu ne succède pas à la dernière clôture affichée ; aucun point actuel distinct n’est ajouté.');
+    } else {
+      notices.push('Le dernier instantané Spot apparaîtra lorsque les cours nécessaires à la valorisation complète seront reçus.');
+    }
+    if(selectedBenchmarks.length)notices.push('Comparaison : achat-conservation fictif du capital initial au premier cours de clôture UTC commun disponible. Les points Spot BTC/ETH utilisent les mêmes cours récents que le portefeuille lorsqu’ils sont disponibles.');
     notices.push('Une interruption de courbe signale une clôture manquante : aucun point ni rendement n’est interpolé.');
-    if(historyInfo?.updatedAt)notices.push('Dernière réception de données : '+fmt.formatDate(historyInfo.updatedAt)+'.');
-    else notices.push('Aucune nouvelle réception historique confirmée.');
-    if(historyInfo?.checkedAt)notices.push('Dernier contrôle : '+fmt.formatDate(historyInfo.checkedAt)+'.');
+    if(historyInfo?.updatedAt)notices.push('Dernière réception de l’historique : '+fmt.formatDate(historyInfo.updatedAt)+'.');
+    if(historyInfo?.checkedAt)notices.push('Dernier contrôle historique : '+fmt.formatDate(historyInfo.checkedAt)+'.');
     status.textContent=notices.join(' ');
-    statusLabel.textContent=(historyInfo?.truncated||historyInfo?.errors?.length)?'HISTORIQUE PARTIEL':'CLÔTURES JOURNALIÈRES';
-    $('#history-source-label').textContent=historyInfo?.source||'Binance Spot · UTC';
+    statusLabel.textContent=(historyInfo?.truncated||historyInfo?.errors?.length)?'HISTORIQUE PARTIEL':'CLÔTURES UTC + SPOT';
+    $('#history-source-label').textContent=historyInfo?.source||'Binance Spot · clôtures UTC + dernier instantané Spot';
   }
 
   async function refreshPerformanceHistory(force=false) {
     if(!portfolio)return;
-    if(historyBusy){historyRefreshQueued=true;return;}
+    if(historyBusy) {
+      historyRefreshQueued=true;
+      historyRefreshQueuedForce=historyRefreshQueuedForce||force;
+      return;
+    }
     historyBusy=true;
     historyError=null;
     const requestedPortfolio=portfolio;
     $('#history-status-label').textContent='CHARGEMENT…';
     try {
       const loadedHistory=await window.AtlasHistoryData.getDailyHistory(requestedPortfolio,{force});
-      if(portfolio!==requestedPortfolio){historyRefreshQueued=true;return;}
+      if(portfolio!==requestedPortfolio) {
+        historyRefreshQueued=true;
+        historyRefreshQueuedForce=historyRefreshQueuedForce||force;
+        return;
+      }
       historyInfo=loadedHistory;
       historyPoints=engine.buildDailyPerformance(requestedPortfolio,historyInfo.candlesBySymbol,historyInfo.rangeStart);
       historyBenchmarks={
@@ -468,7 +803,11 @@
       };
       renderPerformancePanel();
     } catch(error) {
-      if(portfolio!==requestedPortfolio){historyRefreshQueued=true;return;}
+      if(portfolio!==requestedPortfolio) {
+        historyRefreshQueued=true;
+        historyRefreshQueuedForce=historyRefreshQueuedForce||force;
+        return;
+      }
       console.warn('Atelier : historique de valorisation indisponible.',error);
       historyError=error.message;
       historyPoints=[];
@@ -478,8 +817,10 @@
     } finally {
       historyBusy=false;
       if(historyRefreshQueued) {
+        const queuedForce=historyRefreshQueuedForce;
         historyRefreshQueued=false;
-        refreshPerformanceHistory();
+        historyRefreshQueuedForce=false;
+        refreshPerformanceHistory(queuedForce);
       }
     }
   }
@@ -599,17 +940,28 @@
   }
 
   async function refreshMarkets(force=false) {
-    if(marketBusy)return;
+    if(marketBusy) {
+      if(force) {
+        marketRefreshQueued=true;
+        marketRefreshQueuedForce=true;
+      }
+      return;
+    }
     marketBusy=true;
     if(!markets.length)setMarketState('loading','Connexion à la source publique Binance Spot…');
     try {
       const result=await window.AtlasMarketData.getMarkets({force});
       markets=result.items;
       marketsUpdatedAt=result.updatedAt;
+      marketsStale=result.stale===true;
       marketBySymbol=Object.fromEntries(markets.map(item=>[item.symbol,item]));
       renderMarketList();
       if(portfolio)renderDashboard();
-      setMarketState('success','Cours de référence reçus depuis Binance Spot · '+fmt.formatDate(marketsUpdatedAt)+'.');
+      if(result.stale) {
+        setMarketState('error','Cours en cache du '+fmt.formatDate(marketsUpdatedAt)+'. Actualisation temporairement indisponible : '+(result.error||'source de marché indisponible')+'. Les nouveaux ordres restent soumis à la fraîcheur des cours.');
+      } else {
+        setMarketState('success','Cours de référence reçus depuis le service centralisé Atlas · '+fmt.formatDate(marketsUpdatedAt)+'.');
+      }
       if(tradeDialog.open) {updateTradeSide();renderTradePreview();}
     } catch(error) {
       console.error('Atelier market data:',error);
@@ -618,7 +970,15 @@
       if(!hasOld)renderMarketList();
       if(portfolio)renderDashboard();
       if(tradeDialog.open)renderTradePreview();
-    } finally {marketBusy=false;}
+    } finally {
+      marketBusy=false;
+      if(marketRefreshQueued) {
+        const queuedForce=marketRefreshQueuedForce;
+        marketRefreshQueued=false;
+        marketRefreshQueuedForce=false;
+        refreshMarkets(queuedForce);
+      }
+    }
   }
 
   function exportJson() {
@@ -642,11 +1002,31 @@
   function exportTrackRecordCsv() {
     if(!historyPoints.length)return;
     const portfolioByTime=new Map(historyPoints.map(point=>[point.timestamp,point.valueMicro]));
+    const pointTypes=new Map(historyPoints.map(point=>[point.timestamp,point.kind==='start'?'Capital initial':'Clôture UTC']));
     const btcByTime=new Map((historyBenchmarks.BTC?.points||[]).map(point=>[point.timestamp,point.valueMicro]));
     const ethByTime=new Map((historyBenchmarks.ETH?.points||[]).map(point=>[point.timestamp,point.valueMicro]));
+    const latestDaily=historyPoints.filter(point=>point.kind==='daily-close').at(-1);
+    if(currentSpotSnapshot&&latestDaily&&currentSpotSnapshot.timestamp>latestDaily.timestamp) {
+      portfolioByTime.set(currentSpotSnapshot.timestamp,currentSpotSnapshot.valueMicro);
+      pointTypes.set(currentSpotSnapshot.timestamp,currentSpotSnapshot.stale?'Instantané Spot · cours en cache':'Instantané Spot');
+      for(const symbol of ['BTC','ETH']) {
+        const reference=historyBenchmarks[symbol];
+        const market=marketBySymbol[symbol];
+        if(!reference?.basePrice||!market?.price)continue;
+        const point=engine.buildCurrentBenchmarkPoint(
+          portfolio.initialCapitalMicro,
+          reference.basePrice,
+          market.price,
+          currentSpotSnapshot.timestamp,
+          {stale:currentSpotSnapshot.stale}
+        );
+        if(point)(symbol==='BTC'?btcByTime:ethByTime).set(point.timestamp,point.valueMicro);
+      }
+    }
     const timestamps=[...new Set([...portfolioByTime.keys(),...btcByTime.keys(),...ethByTime.keys()])].sort((a,b)=>a-b);
     const rows=[[
-      'Date UTC',
+      'Date et heure',
+      'Type de point',
       'Portefeuille Atlas (USDC)',
       'Benchmark BTC · achat-conservation (USDC)',
       'Benchmark ETH · achat-conservation (USDC)',
@@ -663,6 +1043,7 @@
       }
       rows.push([
         new Date(timestamp).toISOString(),
+        pointTypes.get(timestamp)||'Benchmark UTC',
         portfolioValue===undefined?'':engine.unitsToString(portfolioValue,6,6),
         btcByTime.has(timestamp)?engine.unitsToString(btcByTime.get(timestamp),6,6):'',
         ethByTime.has(timestamp)?engine.unitsToString(ethByTime.get(timestamp),6,6):'',
@@ -687,7 +1068,7 @@
   // Initial setup / onboarding
   $('#setup-form').addEventListener('submit',async event=>{
     event.preventDefault();
-    if(store.getLoadIssue()) {
+    if(store.getLoadIssue()&&!store.isStorageUnavailable?.()) {
       $('#setup-error').textContent='Les anciennes données doivent d’abord être récupérées ou supprimées explicitement.';
       return;
     }
@@ -788,9 +1169,14 @@
     'Les données locales illisibles seront supprimées. Cette action ne peut pas les réparer. Vérifiez d’abord que vous disposez d’une sauvegarde.',
     async()=>{
       try {
-        await window.AtlasCloudPortfolioStore.remove();
-        store.clear();portfolio=null;renderMode();
-        setMarketState(markets.length?'success':'loading','Les données illisibles ont été supprimées. Vous pouvez créer un nouveau portefeuille.');
+        const removal=await window.AtlasCloudPortfolioStore.remove();
+        portfolio=null;renderMode();
+        setMarketState(
+          markets.length?'success':'loading',
+          removal.localCleared
+            ?'Les données illisibles ont été supprimées du cloud et de la copie locale. Vous pouvez créer un nouveau portefeuille.'
+            :'Les données illisibles ont été supprimées du cloud, mais la copie locale n’a pas pu être entièrement nettoyée. Vérifiez le stockage du navigateur avant de réutiliser cet appareil.'
+        );
       } catch(error) { alert(error.message); }
     }
   ));
@@ -811,14 +1197,84 @@
   });
   $('#reset-portfolio').addEventListener('click',()=>openConfirm('Réinitialiser le portefeuille ?', 'Cette action supprimera le portefeuille, ses positions et tout son historique dans votre compte Atelier. Pensez à exporter une sauvegarde avant de continuer.',async()=>{
     try {
-      await window.AtlasCloudPortfolioStore.remove();
+      const removal=await window.AtlasCloudPortfolioStore.remove();
       portfolio=null;historyInfo=null;historyPoints=[];historyBenchmarks={BTC:[],ETH:[]};historyError=null;
       renderMode();$('#initial-capital').value='10000';
-      setMarketState(markets.length?'success':'loading','Portefeuille réinitialisé dans votre compte. Vous pouvez en créer un nouveau.');
+      setMarketState(
+        markets.length?'success':'loading',
+        removal.localCleared
+          ?'Portefeuille supprimé du cloud et de la copie locale. Vous pouvez en créer un nouveau.'
+          :'Portefeuille supprimé du cloud. La copie locale de secours n’a pas pu être entièrement nettoyée ; vérifiez le stockage du navigateur avant de réutiliser cet appareil.'
+      );
     } catch(error) { alert(error.message); }
   }));
   $('#refresh-prices').addEventListener('click',()=>refreshMarkets(true));
   $('#refresh-history').addEventListener('click',()=>refreshPerformanceHistory(true));
+  document.querySelectorAll('[data-toggle-series]').forEach(button=>button.addEventListener('click',()=>{
+    const symbol=button.dataset.toggleSeries;
+    if(!['BTC','ETH'].includes(symbol))return;
+    historyComparisons[symbol]=!historyComparisons[symbol];
+    renderPerformancePanel();
+  }));
+  const allocationList=$('#allocation-list');
+  const allocationDonut=$('#allocation-donut');
+  [allocationList,allocationDonut].forEach(root=>{
+    root.addEventListener('pointerover',handleAllocationPointerOver);
+    root.addEventListener('pointerout',handleAllocationPointerOut);
+    root.addEventListener('focusin',handleAllocationFocusIn);
+    root.addEventListener('focusout',handleAllocationFocusOut);
+    root.addEventListener('click',handleAllocationClick);
+  });
+  allocationDonut.addEventListener('keydown',event=>{
+    if(event.key!=='Enter'&&event.key!==' ')return;
+    const node=event.target.closest?.('[data-allocation-symbol]');
+    if(!node)return;
+    event.preventDefault();
+    handleAllocationClick(event);
+  });
+
+  const historyChartSvg=$('#performance-chart');
+  historyChartSvg.addEventListener('pointermove',event=>{
+    if(event.pointerType==='touch'||event.pointerType==='pen') {
+      if(!historyChartPointerActive)return;
+    } else historyChartPinned=false;
+    const found=selectHistoryChartAt(event.clientX);
+    if(!found&&!historyChartPinned)clearHistoryChartSelection();
+  });
+  historyChartSvg.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='touch'||event.pointerType==='pen') {
+      historyChartPointerActive=true;historyChartPinned=true;
+      try{historyChartSvg.setPointerCapture(event.pointerId);}catch{}
+      selectHistoryChartAt(event.clientX);
+    }
+  });
+  historyChartSvg.addEventListener('pointerup',event=>{
+    if(event.pointerType==='touch'||event.pointerType==='pen') {
+      historyChartPointerActive=false;historyChartPinned=true;
+    }
+  });
+  historyChartSvg.addEventListener('pointercancel',()=>{
+    historyChartPointerActive=false;
+  });
+  historyChartSvg.addEventListener('pointerleave',()=>{
+    if(!historyChartPinned)clearHistoryChartSelection();
+  });
+  historyChartSvg.addEventListener('keydown',event=>{
+    if(event.key==='Escape') {
+      historyChartPinned=false;clearHistoryChartSelection();return;
+    }
+    if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+    if(!historyChartInteraction?.portfolioPoints?.length)return;
+    event.preventDefault();historyChartPinned=true;
+    const lastIndex=historyChartInteraction.portfolioPoints.length-1;
+    const next=historyChartSelectedIndex<0?(event.key==='ArrowRight'?0:lastIndex):historyChartSelectedIndex+(event.key==='ArrowRight'?1:-1);
+    renderHistoryChartSelection(Math.max(0,Math.min(lastIndex,next)));
+  });
+  document.addEventListener('pointerdown',event=>{
+    if(event.pointerType==='touch'&&!historyChartSvg.contains(event.target)) {
+      historyChartPinned=false;clearHistoryChartSelection();
+    }
+  });
   document.querySelectorAll('[data-history-range]').forEach(button=>button.addEventListener('click',()=>{
     historyRange=button.dataset.historyRange;
     renderPerformancePanel();
@@ -826,8 +1282,8 @@
 
   // First render and public market data refresh. No price is fabricated when the source is unavailable.
   renderMode();
-  refreshMarkets(true);
+  refreshMarkets(false);
   if(portfolio)refreshPerformanceHistory();
-  window.setInterval(()=>refreshMarkets(true),window.AtlasMarketData.refreshInterval);
+  window.setInterval(()=>refreshMarkets(false),window.AtlasMarketData.refreshInterval);
   window.setInterval(()=>{if(portfolio)refreshPerformanceHistory();},60*60*1000);
 })();

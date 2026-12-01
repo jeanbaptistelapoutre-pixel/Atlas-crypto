@@ -5,6 +5,7 @@ on:
     paths:
       - 'api/**'
       - 'atelier/**'
+      - 'supabase/**'
       - '*.html'
       - '*.css'
       - '*.js'
@@ -20,6 +21,7 @@ on:
     paths:
       - 'api/**'
       - 'atelier/**'
+      - 'supabase/**'
       - '*.html'
       - '*.css'
       - '*.js'
@@ -61,6 +63,14 @@ jobs:
           node -e 'const c = JSON.parse(require("node:fs").readFileSync("chapitres.json", "utf8")); if (c.length !== 25) throw new Error("Expected 25 chapters"); console.log("25 chapter entries: OK");'
       - name: Run site and Atelier tests
         run: node --test site-quality.test.js atelier/tests/*.test.js
+      - name: Set up Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.9.8
+      - name: Check market-data Edge Function types
+        run: deno check supabase/functions/market-data/index.ts
+      - name: Test market-data Edge Function behavior
+        run: deno test --allow-env supabase/functions/market-data/index.test.ts
       - name: Check patch whitespace
         shell: bash
         run: |

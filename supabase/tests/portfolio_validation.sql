@@ -1,7 +1,9 @@
 -- SQL tests for private.validate_portfolio_payload(jsonb) and the save RPC.
--- Run only against atelier-atlas-dev after applying the migration.
--- A dedicated temporary portfolio is created through the RPC and deleted in the same DO transaction.
+-- Run only against atelier-atlas-dev after applying the migrations.
+-- All writes use a dedicated temporary key and are rolled back at the end.
 -- Existing spot-main portfolios and schema objects are not modified.
+
+begin;
 
 do $tests$
 declare
@@ -17,7 +19,10 @@ declare
   v_user_id uuid;
   v_rpc_result jsonb;
   v_test_portfolio_key text := 'validation-rpc-test-20261130';
+  v_empty_delete_key text := 'empty-delete-test-20261130';
   v_error_message text;
+  v_deleted_at timestamptz;
+  v_tombstone_payload jsonb;
 begin
   if not exists (
     select 1
@@ -228,9 +233,33 @@ begin
     raise exception 'portfolio validation test failed: unknown schema version was accepted';
   end if;
 
+  -- A deleted row intentionally keeps a minimal tombstone payload that is
+  -- not an active portfolio. Only validate accounting payloads on active rows.
+
+  v_bad := pg_catalog.jsonb_set(
+    v_empty,
+    '{createdAt}',
+    pg_catalog.to_jsonb('2099-12-31T23:59:59.999Z'::text),
+    false
+  );
+  if private.validate_portfolio_payload(v_bad) then
+    raise exception 'portfolio validation test failed: a materially future-dated portfolio creation time was accepted';
+  end if;
+
+  v_bad := pg_catalog.jsonb_set(
+    v_bought,
+    '{transactions,0,timestamp}',
+    pg_catalog.to_jsonb('2099-12-31T23:59:59.999Z'::text),
+    false
+  );
+  if private.validate_portfolio_payload(v_bad) then
+    raise exception 'portfolio validation test failed: a materially future-dated transaction was accepted';
+  end if;
+
   select pg_catalog.count(*) into v_invalid_existing
   from public.user_portfolios p
-  where not private.validate_portfolio_payload(p.payload);
+  where p.deleted_at is null
+    and not private.validate_portfolio_payload(p.payload);
 
   if v_invalid_existing > 0 then
     raise exception 'portfolio validation test failed: % existing DEV portfolio(s) do not pass validation', v_invalid_existing;
@@ -303,21 +332,116 @@ begin
     raise exception 'portfolio validation test failed: RPC update did not increment version to 2';
   end if;
 
-  -- Delete only the temporary key; do not touch any user's spot-main portfolio.
+  -- Delete only the temporary key; the cloud tombstone is shared across devices.
   v_rpc_result := public.delete_my_portfolio(2, v_test_portfolio_key);
-  if v_rpc_result->>'deleted' is distinct from 'true' then
-    raise exception 'portfolio validation test failed: temporary RPC portfolio was not deleted';
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '3' then
+    raise exception 'portfolio validation test failed: versioned RPC deletion tombstone was not created';
   end if;
 
-  if exists (
-    select 1
+  v_rpc_result := public.get_my_portfolio(v_test_portfolio_key);
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '3'
+    or v_rpc_result->'payload' is null then
+    raise exception 'portfolio validation test failed: get RPC did not return a compatible deletion tombstone';
+  end if;
+
+  select p.deleted_at, p.payload
+    into v_deleted_at, v_tombstone_payload
     from public.user_portfolios p
-    where p.user_id = v_user_id
-      and p.portfolio_key = v_test_portfolio_key
-  ) then
-    raise exception 'portfolio validation test failed: temporary RPC portfolio remained after cleanup';
+   where p.user_id = v_user_id
+     and p.portfolio_key = v_test_portfolio_key;
+
+  if v_deleted_at is null
+    or not private.validate_portfolio_payload(v_tombstone_payload)
+    or v_tombstone_payload->>'initialCapitalMicro' is distinct from '10000000000'
+    or v_tombstone_payload->>'cashMicro' is distinct from '10000000000'
+    or coalesce(pg_catalog.jsonb_array_length(v_tombstone_payload->'transactions'), -1) <> 0
+    or v_rpc_result->'payload' is distinct from v_tombstone_payload then
+    raise exception 'portfolio validation test failed: tombstone was not replaced by a valid sanitized empty placeholder';
   end if;
 
-  raise notice 'Portfolio accounting validation tests passed; existing DEV portfolios are valid and save RPC create/update/conflict/delete checks passed.';
+  -- A new explicit save reactivates the tombstone using its returned version.
+  v_rpc_result := public.save_my_portfolio(v_empty, 3, v_test_portfolio_key);
+  if v_rpc_result->>'version' is distinct from '4' then
+    raise exception 'portfolio validation test failed: save RPC did not reactivate the tombstone at version 4';
+  end if;
+
+  v_rpc_result := public.get_my_portfolio(v_test_portfolio_key);
+  if v_rpc_result->>'deleted' is not null
+    or v_rpc_result->>'version' is distinct from '4'
+    or v_rpc_result->'payload' <> v_empty then
+    raise exception 'portfolio validation test failed: reactivated portfolio was not returned as active';
+  end if;
+
+  -- First deletion commits version 5. Simulate a lost HTTP response by
+  -- repeating the same request with expected version 4: it must acknowledge
+  -- the existing tombstone without incrementing it again.
+  v_rpc_result := public.delete_my_portfolio(4, v_test_portfolio_key);
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '5' then
+    raise exception 'portfolio validation test failed: initial version-4 deletion did not create version-5 tombstone';
+  end if;
+
+  v_rpc_result := public.delete_my_portfolio(4, v_test_portfolio_key);
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '5' then
+    raise exception 'portfolio validation test failed: retry did not acknowledge the committed tombstone without incrementing it';
+  end if;
+
+  select p.payload into v_tombstone_payload
+    from public.user_portfolios p
+   where p.user_id = v_user_id and p.portfolio_key = v_test_portfolio_key;
+  if v_rpc_result->'payload' is distinct from v_tombstone_payload
+    or not private.validate_portfolio_payload(v_rpc_result->'payload') then
+    raise exception 'portfolio validation test failed: idempotent retry did not return the existing sanitized tombstone payload';
+  end if;
+
+  -- Legacy clients reset their in-memory version to zero after remove().
+  -- A version-zero save may reactivate a tombstone, but never an active one.
+  v_rpc_result := public.save_my_portfolio(v_empty, 0, v_test_portfolio_key);
+  if v_rpc_result->>'version' is distinct from '6' then
+    raise exception 'portfolio validation test failed: legacy version-zero save did not reactivate the tombstone';
+  end if;
+
+  select p.deleted_at into v_deleted_at
+  from public.user_portfolios p
+  where p.user_id = v_user_id and p.portfolio_key = v_test_portfolio_key;
+  if v_deleted_at is not null then
+    raise exception 'portfolio validation test failed: legacy save left the tombstone marked deleted';
+  end if;
+
+  -- Deleting a portfolio that has never been saved to the cloud must still
+  -- create a shared tombstone to block stale local-only copies on other devices.
+  if exists (
+    select 1 from public.user_portfolios p
+    where p.user_id = v_user_id and p.portfolio_key = v_empty_delete_key
+  ) then
+    raise exception 'portfolio validation test failed: empty-delete test key is already in use';
+  end if;
+
+  v_rpc_result := public.delete_my_portfolio(0, v_empty_delete_key);
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '1' then
+    raise exception 'portfolio validation test failed: delete-without-cloud-row did not create a version-1 tombstone';
+  end if;
+
+  v_rpc_result := public.get_my_portfolio(v_empty_delete_key);
+  if v_rpc_result->>'deleted' is distinct from 'true'
+    or v_rpc_result->>'version' is distinct from '1'
+    or v_rpc_result->'payload' is null
+    or not private.validate_portfolio_payload(v_rpc_result->'payload') then
+    raise exception 'portfolio validation test failed: empty-key deletion tombstone was not returned as a valid legacy-compatible placeholder';
+  end if;
+
+  -- The old client still has expected_version=0 after deleting a never-saved portfolio.
+  v_rpc_result := public.save_my_portfolio(v_empty, 0, v_empty_delete_key);
+  if v_rpc_result->>'version' is distinct from '2' then
+    raise exception 'portfolio validation test failed: legacy empty-delete tombstone could not be reactivated';
+  end if;
+
+  raise notice 'Portfolio accounting validation tests passed; versioned tombstone, sanitized legacy placeholder, retry, new-client and legacy-client reactivation checks passed.';
 end;
 $tests$;
+
+rollback;

@@ -14,7 +14,7 @@ function makeDate(now) {
     static now(){return now;}
   };
 }
-function loadHistory({now,fetchImpl,initialStorage={}}) {
+function loadHistory({now,fetchImpl,initialStorage={},edgeUpdatedAt}={}) {
   const storage={...initialStorage};
   const localStorage={
     getItem:key=>Object.prototype.hasOwnProperty.call(storage,key)?storage[key]:null,
@@ -22,6 +22,59 @@ function loadHistory({now,fetchImpl,initialStorage={}}) {
     removeItem:key=>{delete storage[key];}
   };
   const window={AtlasMarketData:{assets}};
+  window.AtlasSupabaseClient={functions:{invoke:async(name,{body})=>{
+    assert.equal(name,'market-data');
+    assert.equal(body.action,'history');
+    const symbol=body.symbols[0];
+    const asset=assets.find(item=>item.symbol===symbol);
+    assert.ok(asset,'requested asset must be supported');
+    const startTime=body.startTimeBySymbol[symbol];
+    const url='https://data-api.binance.vision/api/v3/klines?symbol='+encodeURIComponent(asset.pair)+
+      '&interval=1d&startTime='+Math.floor(startTime)+'&endTime='+Math.floor(now)+'&limit=1000';
+    const response=await fetchImpl(url);
+    if(!response.ok) {
+      const header=response.headers?.get?.('Retry-After')||'';
+      const seconds=header?Number(header):NaN;
+      const date=header?Date.parse(header):NaN;
+      const retryAfterMs=Number.isFinite(seconds)&&seconds>=0?seconds*1000:
+        Number.isFinite(date)?Math.max(0,date-now):null;
+      const message=response.status===429
+        ?'La source historique limite temporairement les requêtes.'
+        :response.status===418
+          ?'Binance a temporairement bloqué les requêtes historiques depuis cette adresse IP.'
+          :'La source historique a répondu avec une erreur ('+response.status+').';
+      return {data:{
+        candlesBySymbol:{},
+        symbols:[symbol],
+        errors:[{symbol,message,status:response.status,retryAfterMs}],
+        sources:{[symbol]:'unavailable'},
+        updatedAt:null,
+        checkedAt:new Date(now).toISOString()
+      },error:null};
+    }
+    const payload=await response.json();
+    if(!Array.isArray(payload)) {
+      return {data:{
+        candlesBySymbol:{},
+        symbols:[symbol],
+        errors:[{symbol,message:'Format de données historiques inattendu.',status:null,retryAfterMs:null}],
+        sources:{[symbol]:'unavailable'},
+        updatedAt:null,
+        checkedAt:new Date(now).toISOString()
+      },error:null};
+    }
+    const rows=payload.filter(row=>Array.isArray(row)&&row.length>=7)
+      .map(row=>[Number(row[6]),String(row[4])])
+      .filter(row=>Number.isSafeInteger(row[0])&&row[0]>0&&row[0]<=now-1&&/^[0-9]+(?:[.][0-9]{1,8})?$/.test(row[1])&&Number(row[1])>0);
+    return {data:{
+      candlesBySymbol:{[symbol]:rows},
+      symbols:[symbol],
+      errors:[],
+      sources:{[symbol]:'refreshed'},
+      updatedAt:edgeUpdatedAt===undefined?new Date(now).toISOString():edgeUpdatedAt,
+      checkedAt:new Date(now).toISOString()
+    },error:null};
+  }}};
   const context=vm.createContext({
     window,localStorage,fetch:fetchImpl,AbortController,setTimeout,clearTimeout,console,
     Date:makeDate(now),URL
@@ -38,18 +91,19 @@ function response(payload,status=200,headers={}) {
   return {ok:status>=200&&status<300,status,json:async()=>payload,headers:{get:name=>normalized[String(name).toLowerCase()]??null}};
 }
 
-test('sanitizes the history cache: sorts closes, deduplicates timestamps and rejects invalid or future prices',async()=>{
+test('sanitizes the history cache: keeps UTC closes and rejects intraday, duplicate, invalid or future rows',async()=>{
   const now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-5*DAY).toISOString();
   const key='atlas-atelier-history-v1';
-  const close0=now-4*DAY+DAY-1;
-  const close1=now-3*DAY+DAY-1;
-  const close2=now-2*DAY+DAY-1;
+  const rangeStart=Math.floor(Date.parse(createdAt)/DAY)*DAY;
+  const close0=rangeStart+DAY-1;
+  const close1=close0+DAY;
+  const close2=close1+DAY;
   const seed={
     version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now,
     checkedWithErrors:false,lastSuccessAt:new Date(now-1000).toISOString(),
     candles:{
-      BTC:[[close2,'61000'],[close0,'0.12345678'],[close1,'60000'],[close2,'62000'],[now+DAY,'63000'],[now-5000,'0'],[now-4000,'0.000000001']],
+      BTC:[[close2,'61000'],[close0,'0.12345678'],[close1,'60000'],[close2,'62000'],[close2-30*60*1000,'62001'],[now+DAY,'63000'],[now-5000,'0'],[now-4000,'0.000000001'],[now-3000,'9'.repeat(400)]],
       ETH:[[close1,'3000']]
     }
   };
@@ -67,7 +121,7 @@ test('retries an incomplete historical fetch after five minutes instead of waiti
   let now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-5*DAY).toISOString();
   const key='atlas-atelier-history-v1';
-  const close=now-DAY+DAY-1;
+  const close=Math.floor(now/DAY)*DAY-1;
   const seed={
     version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now-60000,
     checkedWithErrors:true,lastSuccessAt:new Date(now-2*DAY).toISOString(),
@@ -108,7 +162,7 @@ test('honours Retry-After for historical 429 responses and does not let force by
   let now=Date.UTC(2026,10,28,14,0,0);
   const createdAt=new Date(now-5*DAY).toISOString();
   const key='atlas-atelier-history-v1';
-  const close=now-DAY-1;
+  const close=Math.floor(now/DAY)*DAY-1;
   const seed={
     version:1,createdAt,checkedDay:Math.floor(now/DAY)*DAY,checkedAt:now-7*60*60*1000,
     checkedWithErrors:false,lastSuccessAt:new Date(now-2*DAY).toISOString(),
@@ -194,13 +248,19 @@ test('filters zero and unsafe historical close values from fresh responses',asyn
   const loaded=loadHistory({
     now,
     fetchImpl:async()=>response([
-      [1,0,0,0,'0',0,now-DAY+1],
-      [1,0,0,0,'0.00000001',0,now-DAY]
+      [1,0,0,0,'0',0,Math.floor(now/DAY)*DAY-1],
+      [1,0,0,0,'0.00000001',0,Math.floor(now/DAY)*DAY-1],
+      [1,0,0,0,'64000',0,Math.floor(now/DAY)*DAY-1-30*60*1000]
     ],200)
   });
   const result=await loaded.api.getDailyHistory(portfolio(createdAt));
   assert.equal(result.candlesBySymbol.BTC.some(row=>Number(row[1])===0),false);
   assert.equal(result.candlesBySymbol.ETH.some(row=>Number(row[1])===0),false);
+  assert.equal(
+    result.candlesBySymbol.BTC.some(row=>row[0]===Math.floor(now/DAY)*DAY-1-30*60*1000),
+    false,
+    'an intraday response timestamp must not be stored as a daily close',
+  );
 });
 
 
@@ -243,4 +303,103 @@ test('stops the historical request sequence immediately after the first HTTP 429
   const shared=JSON.parse(loaded.storage['atlas-atelier-binance-rate-limit-v1']);
   assert.equal(shared.status,429);
   assert.equal(shared.retryAt,now+300000);
+});
+
+test('does not fabricate a successful history reception timestamp when the Edge response omits it',async()=>{
+  const now=Date.UTC(2026,10,28,14,0,0);
+  const createdAt=new Date(now-5*DAY).toISOString();
+  const close1=Math.floor(now/DAY)*DAY-1;
+  const close0=close1-DAY;
+  const fetchImpl=async()=>response([
+    [close0,0,0,0,'60000',0,close0],
+    [close1,0,0,0,'61000',0,close1]
+  ]);
+  const loaded=loadHistory({now,fetchImpl,edgeUpdatedAt:null});
+  const result=await loaded.api.getDailyHistory(portfolio(createdAt));
+  assert.equal(result.candlesBySymbol.BTC.length,2);
+  assert.equal(result.candlesBySymbol.ETH.length,2);
+  assert.equal(result.errors.length,2,'missing server timestamps remain visible for both required assets');
+  assert.match(result.errors[0].message,/sans horodatage de réception vérifiable/);
+  const persisted=JSON.parse(loaded.storage['atlas-atelier-history-v1']);
+  assert.equal(persisted.lastSuccessAt,null,'the client must not stamp its local clock as a server reception time');
+  assert.equal(persisted.checkedWithErrors,true);
+  assert.ok(persisted.checkedAt<=now);
+});
+
+test('backfills the first missing UTC close even after today was already checked',async()=>{
+  const now=Date.UTC(2026,10,30,12,0,0);
+  const createdAt=new Date(now-5*DAY).toISOString();
+  const rangeStart=Math.floor(Date.parse(createdAt)/DAY)*DAY;
+  const todayStart=Math.floor(now/DAY)*DAY;
+  const latestClose=todayStart-1;
+  const missingFirstClose=rangeStart+DAY-1;
+  const seedRows=[
+    [missingFirstClose+DAY,'61000'],
+    [missingFirstClose+2*DAY,'62000'],
+    [missingFirstClose+3*DAY,'63000'],
+    [latestClose,'64000']
+  ];
+  const key='atlas-atelier-history-v1';
+  const seed={
+    version:1,createdAt,checkedDay:todayStart,checkedAt:now-6*60*1000,
+    checkedWithErrors:false,lastSuccessAt:new Date(now-6*60*1000).toISOString(),
+    candles:{BTC:seedRows,ETH:seedRows.map(row=>[row[0],String(Number(row[1])/20)])}
+  };
+  const requests=[];
+  const loaded=loadHistory({
+    now,
+    initialStorage:{[key]:JSON.stringify(seed)},
+    fetchImpl:async url=>{
+      const parsed=new URL(url);
+      const start=Number(parsed.searchParams.get('startTime'));
+      requests.push(start);
+      const rows=[];
+      for(let open=Math.floor(start/DAY)*DAY;open<todayStart;open+=DAY) {
+        rows.push([open,0,0,0,'65000',0,open+DAY-1]);
+      }
+      return response(rows,200);
+    }
+  });
+  const result=await loaded.api.getDailyHistory(portfolio(createdAt));
+  assert.equal(requests.length,2,'BTC and ETH are backfilled once');
+  assert.deepEqual(requests,[rangeStart,rangeStart]);
+  assert.ok(result.candlesBySymbol.BTC.some(row=>row[0]===missingFirstClose));
+  assert.ok(result.candlesBySymbol.ETH.some(row=>row[0]===missingFirstClose));
+});
+
+test('retries a missing latest daily close after five minutes even when the day was already checked',async()=>{
+  const now=Date.UTC(2026,10,30,12,0,0);
+  const createdAt=new Date(now-5*DAY).toISOString();
+  const rangeStart=Math.floor(Date.parse(createdAt)/DAY)*DAY;
+  const todayStart=Math.floor(now/DAY)*DAY;
+  const latestClose=todayStart-1;
+  const priorClose=latestClose-DAY;
+  const seedRows=[
+    [rangeStart+DAY-1,'60000'],
+    [rangeStart+2*DAY-1,'61000'],
+    [rangeStart+3*DAY-1,'62000'],
+    [priorClose,'63000']
+  ].filter(row=>row[0]<=priorClose);
+  const key='atlas-atelier-history-v1';
+  const seed={
+    version:1,createdAt,checkedDay:todayStart,checkedAt:now-6*60*1000,
+    checkedWithErrors:false,lastSuccessAt:new Date(now-6*60*1000).toISOString(),
+    candles:{BTC:seedRows,ETH:seedRows.map(row=>[row[0],String(Number(row[1])/20)])}
+  };
+  const requests=[];
+  const loaded=loadHistory({
+    now,
+    initialStorage:{[key]:JSON.stringify(seed)},
+    fetchImpl:async url=>{
+      const parsed=new URL(url);
+      const start=Number(parsed.searchParams.get('startTime'));
+      requests.push(start);
+      return response([[priorClose,0,0,0,'64000',0,latestClose]],200);
+    }
+  });
+  const result=await loaded.api.getDailyHistory(portfolio(createdAt));
+  assert.equal(requests.length,2,'the missing latest close is retried for BTC and ETH');
+  assert.deepEqual(requests,[priorClose+1,priorClose+1]);
+  assert.ok(result.candlesBySymbol.BTC.some(row=>row[0]===latestClose));
+  assert.ok(result.candlesBySymbol.ETH.some(row=>row[0]===latestClose));
 });

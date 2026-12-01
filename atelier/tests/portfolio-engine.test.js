@@ -159,7 +159,7 @@ test('builds BTC and ETH buy-and-hold benchmarks from the first common daily clo
   assert.deepEqual(Array.from(eth.points,point=>point.valueMicro),['10000000000','8000000000']);
 });
 
-test('benchmark series omits dates without a matching BTC and ETH close',()=>{
+test('benchmark series omits dates without a close for the selected asset',()=>{
   const engine=loadEngine();
   const firstClose=Date.UTC(2026,1,2,23,59,59,999);
   const missingClose=Date.UTC(2026,1,3,23,59,59,999);
@@ -176,6 +176,26 @@ test('benchmark series omits dates without a matching BTC and ETH close',()=>{
   );
   assert.deepEqual(Array.from(benchmark.points,point=>point.timestamp),[firstClose,lastClose]);
   assert.equal(benchmark.points.length,2);
+});
+
+test('BTC and ETH benchmarks keep independent dates when the other asset has a missing close',()=>{
+  const engine=loadEngine();
+  const firstClose=Date.UTC(2026,1,2,23,59,59,999);
+  const middleClose=Date.UTC(2026,1,3,23,59,59,999);
+  const lastClose=Date.UTC(2026,1,4,23,59,59,999);
+  const portfolioPoints=[
+    {timestamp:firstClose,valueMicro:'10000000000',kind:'daily-close'},
+    {timestamp:middleClose,valueMicro:'10100000000',kind:'daily-close'},
+    {timestamp:lastClose,valueMicro:'10200000000',kind:'daily-close'}
+  ];
+  const candles={
+    BTC:[[firstClose,'40000'],[middleClose,'41000'],[lastClose,'42000']],
+    ETH:[[firstClose,'2000'],[lastClose,'2100']]
+  };
+  const btc=engine.buildBenchmarkPerformance(portfolioPoints,candles,'10000000000','BTC');
+  const eth=engine.buildBenchmarkPerformance(portfolioPoints,candles,'10000000000','ETH');
+  assert.deepEqual(Array.from(btc.points,point=>point.timestamp),[firstClose,middleClose,lastClose]);
+  assert.deepEqual(Array.from(eth.points,point=>point.timestamp),[firstClose,lastClose]);
 });
 
 test('builds a complete allocation including cash and rounds shares to exactly 100 percent',()=>{
@@ -413,4 +433,210 @@ test('keeps the portfolio creation marker distinct from a daily close when no ca
   assert.equal(points[0].kind,'start');
   assert.equal(points[0].valueMicro,portfolio.initialCapitalMicro);
   assert.equal(points.some(point=>point.kind==='daily-close'),false);
+});
+
+test('long mixed buy/sell sequences preserve every portfolio accounting invariant',()=>{
+  const engine=loadEngine();
+  const prices={
+    BTC:'60000.12345678',
+    ETH:'2100.87654321',
+    SOL:'145.12345678',
+    XRP:'0.54321098',
+    BNB:'590.12345678',
+    DOGE:'0.12345678',
+    ADA:'0.65432109',
+    LINK:'14.12345678'
+  };
+  const symbols=Object.keys(prices);
+  let portfolio=engine.createPortfolio('10000');
+  for(let step=0;step<180;step++) {
+    const buy=(step%5)<3||!Object.keys(portfolio.assets).length;
+    if(buy) {
+      const symbol=symbols[(step*7+3)%symbols.length];
+      const cash=BigInt(portfolio.cashMicro);
+      const spend=Math.min(25+(step*37)%76,Number(cash/1000000n)-1);
+      if(spend>0) {
+        const preview=engine.previewBuy(portfolio,symbol,String(spend),prices[symbol]);
+        portfolio=engine.applyTrade(portfolio,preview,{source:'deterministic regression'}).portfolio;
+      }
+    } else {
+      const held=Object.keys(portfolio.assets);
+      if(held.length) {
+        const symbol=held[(step*11+1)%held.length];
+        const quantity=BigInt(portfolio.assets[symbol].quantityUnits);
+        const sellUnits=quantity>2000n?quantity/2n:quantity;
+        const preview=engine.previewSell(portfolio,symbol,engine.unitsToString(sellUnits,8,8),prices[symbol]);
+        portfolio=engine.applyTrade(portfolio,preview,{source:'deterministic regression'}).portfolio;
+      }
+    }
+
+    assert.equal(engine.safePortfolio(portfolio),true,'invalid ledger at sequence step '+step);
+    const valuation=engine.valuePortfolio(portfolio,Object.fromEntries(
+      Object.entries(prices).map(([symbol,price])=>[symbol,{price}])
+    ));
+    assert.equal(valuation.complete,true,'incomplete valuation at sequence step '+step);
+    assert.equal(
+      valuation.totalPnlMicro,
+      (BigInt(valuation.totalValueMicro)-BigInt(portfolio.initialCapitalMicro)).toString(),
+      'total P&L must reconcile exactly to current value minus initial capital at sequence step '+step
+    );
+    const allocation=engine.buildPortfolioAllocation(portfolio,valuation);
+    assert.equal(allocation.complete,true,'incomplete allocation at sequence step '+step);
+    assert.equal(
+      allocation.items.reduce((sum,item)=>sum+item.shareBps,0),
+      10000,
+      'allocation does not total 100% at sequence step '+step
+    );
+    assert.equal(
+      allocation.items.reduce((sum,item)=>sum+BigInt(item.valueMicro),0n).toString(),
+      valuation.totalValueMicro,
+      'allocation does not reconcile to portfolio value at sequence step '+step
+    );
+    for(const holding of valuation.positions) {
+      assert.ok(BigInt(holding.quantityUnits)>0n,'nonpositive held quantity at sequence step '+step);
+      assert.ok(BigInt(holding.costBasisMicro)>0n,'nonpositive cost basis at sequence step '+step);
+    }
+  }
+  assert.equal(portfolio.transactions.length,180);
+});
+
+test('current Spot chart snapshot uses the exact same total as the live portfolio valuation',()=>{
+  const engine=loadEngine();
+  let portfolio=engine.createPortfolio('10000');
+  portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','2500','50000')).portfolio;
+  const valuation=engine.valuePortfolio(portfolio,{BTC:{price:'60000'}});
+  const timestamp=Date.parse('2026-11-30T19:38:00.000Z');
+  const point=engine.buildCurrentPortfolioPoint(valuation,timestamp);
+  assert.deepEqual(JSON.parse(JSON.stringify(point)),{
+    timestamp,
+    valueMicro:valuation.totalValueMicro,
+    kind:'spot-current',
+    stale:false,
+    source:'Binance Spot'
+  });
+  assert.equal(point.valueMicro,valuation.totalValueMicro);
+});
+
+test('current Spot chart snapshot is withheld for incomplete valuations or invalid timestamps',()=>{
+  const engine=loadEngine();
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:false,totalValueMicro:'10000000000'},Date.now()),null);
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:null},Date.now()),null);
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'10000000000'},'not-a-date'),null);
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'10000000000'},Date.now()+60_000),null);
+  assert.equal(engine.buildCurrentPortfolioPoint({complete:true,totalValueMicro:'0'},Date.now()),null);
+});
+
+test('current BTC/ETH benchmark Spot point uses integer precision and the selected portfolio capital',()=>{
+  const engine=loadEngine();
+  const timestamp=Date.parse('2026-11-30T19:38:00.000Z');
+  const btc=engine.buildCurrentBenchmarkPoint('10000000000','40000','50000',timestamp);
+  assert.deepEqual(JSON.parse(JSON.stringify(btc)),{
+    timestamp,
+    valueMicro:'12500000000',
+    kind:'spot-current',
+    stale:false,
+    source:'Binance Spot'
+  });
+  const cached=engine.buildCurrentBenchmarkPoint('10000000000','2000','1800',timestamp,{stale:true});
+  assert.equal(cached.valueMicro,'9000000000');
+  assert.equal(cached.stale,true);
+});
+
+test('current benchmark Spot point rejects zero, malformed prices, capital and timestamps',()=>{
+  const engine=loadEngine();
+  const timestamp=Date.parse('2026-11-30T19:38:00.000Z');
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','0','50000',timestamp),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','0',timestamp),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('0','40000','50000',timestamp),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','invalid','50000',timestamp),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','50000','invalid'),null);
+  assert.equal(engine.buildCurrentBenchmarkPoint('10000000000','40000','50000',Date.now()+60_000),null);
+});
+
+test('treats a non-finite Spot reference as an incomplete valuation instead of contaminating portfolio totals',()=>{
+  const engine=loadEngine();
+  let portfolio=engine.createPortfolio('10000');
+  portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','1000','60000')).portfolio;
+  const valuation=engine.valuePortfolio(portfolio,{BTC:{price:'9'.repeat(400)}});
+  assert.equal(valuation.complete,false);
+  assert.equal(valuation.totalValueMicro,null);
+  assert.equal(valuation.positions[0].missingPrice,true);
+});
+
+
+test('rejects intraday timestamps from daily portfolio and benchmark performance',()=>{
+  const engine=loadEngine();
+  const day=86400000;
+  const currentDay=Math.floor(Date.now()/day)*day;
+  const firstClose=currentDay-day-1;
+  const secondClose=currentDay-1;
+  const intraday=firstClose-30*60*1000;
+  let portfolio=engine.createPortfolio('10000');
+  portfolio.createdAt=new Date(firstClose-2*day).toISOString();
+  portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','1000','10000')).portfolio;
+  portfolio.transactions[0].timestamp=new Date(firstClose-60*60*1000).toISOString();
+
+  const history=engine.buildDailyPerformance(portfolio,{
+    BTC:[[intraday,'10000'],[firstClose,'10000'],[secondClose,'11000']]
+  },Date.parse(portfolio.createdAt));
+  const dailyTimestamps=Array.from(history.filter(point=>point.kind==='daily-close'),point=>point.timestamp);
+  assert.deepEqual(dailyTimestamps,[firstClose,secondClose]);
+
+  const benchmark=engine.buildBenchmarkPerformance(history,{
+    BTC:[[intraday,'10000'],[firstClose,'10000'],[secondClose,'11000']]
+  },portfolio.initialCapitalMicro,'BTC');
+  assert.deepEqual(Array.from(benchmark.points,point=>point.timestamp),[firstClose,secondClose]);
+});
+
+test('excludes non-finite numeric prices from daily and benchmark history',()=>{
+  const engine=loadEngine();
+  const firstClose=Date.UTC(2026,10,27,23,59,59,999);
+  const secondClose=Date.UTC(2026,10,28,23,59,59,999);
+  let portfolio=engine.createPortfolio('10000');
+  const dayMs=86400000;
+  portfolio.createdAt=new Date(firstClose-dayMs*2).toISOString();
+  portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','1000','60000')).portfolio;
+  const history=engine.buildDailyPerformance(portfolio,{
+    BTC:[[firstClose,'9'.repeat(400)],[secondClose,'61000']]
+  },firstClose-dayMs*2);
+  assert.equal(history.some(point=>point.kind==='daily-close'&&point.timestamp===firstClose),false);
+  assert.equal(history.some(point=>point.kind==='daily-close'&&point.timestamp===secondClose),true);
+  const benchmark=engine.buildBenchmarkPerformance(history,{
+    BTC:[[firstClose,'9'.repeat(400)],[secondClose,'61000']],
+    ETH:[[firstClose,'2000'],[secondClose,'2100']]
+  },portfolio.initialCapitalMicro,'BTC');
+  assert.equal(benchmark.points.some(point=>point.timestamp===firstClose),false);
+});
+
+
+test('rejects portfolio creation timestamps too far in the future',()=>{
+  const engine=loadEngine();
+  const portfolio=engine.createPortfolio('10000');
+  const future={...portfolio,createdAt:new Date(Date.now()+6*60*1000).toISOString()};
+  assert.equal(engine.safePortfolio(future),false);
+  const withinClockTolerance={...portfolio,createdAt:new Date(Date.now()+4*60*1000).toISOString()};
+  assert.equal(engine.safePortfolio(withinClockTolerance),true);
+});
+
+test('rejects materially future-dated transactions while tolerating small device clock skew',()=>{
+  const engine=loadEngine();
+  let portfolio=engine.createPortfolio('10000');
+  portfolio=engine.applyTrade(portfolio,engine.previewBuy(portfolio,'BTC','1000','60000')).portfolio;
+  const future=JSON.parse(JSON.stringify(portfolio));
+  future.transactions[0].timestamp=new Date(Date.now()+6*60*1000).toISOString();
+  assert.equal(engine.safePortfolio(future),false);
+  const withinClockTolerance=JSON.parse(JSON.stringify(portfolio));
+  withinClockTolerance.transactions[0].timestamp=new Date(Date.now()+4*60*1000).toISOString();
+  assert.equal(engine.safePortfolio(withinClockTolerance),true);
+});
+
+test('market quotes are tradable only when the server timestamp is recent, valid and not stale',()=>{
+  const engine=loadEngine();
+  const now=Date.parse('2026-11-30T21:00:00.000Z');
+  assert.equal(engine.isMarketQuoteTradable(new Date(now-119999).toISOString(),false,now),true);
+  assert.equal(engine.isMarketQuoteTradable(new Date(now-120000).toISOString(),false,now),false);
+  assert.equal(engine.isMarketQuoteTradable(new Date(now-1000).toISOString(),true,now),false);
+  assert.equal(engine.isMarketQuoteTradable(new Date(now+1000).toISOString(),false,now),false);
+  assert.equal(engine.isMarketQuoteTradable('not-a-date',false,now),false);
+  assert.equal(engine.isMarketQuoteTradable(null,false,now),false);
 });

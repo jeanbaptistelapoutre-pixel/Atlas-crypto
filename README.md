@@ -31,21 +31,26 @@ L’Atelier est un espace séparé sous `atelier/`, accessible depuis la navigat
 - journal des transactions avec filtres par actif et type, affichage progressif, positions détaillées et prix moyen pondéré ;
 - P&L réalisé et latent, calculés en unités entières ;
 - sauvegarde cloud Supabase associée au compte, copie locale de secours isolée par utilisateur, export/import JSON et export CSV ;
-- cours indicatifs et historique journalier provenant des endpoints publics Binance Spot ;
+- cours indicatifs et historique journalier provenant de Binance Spot via le service centralisé Atlas en cours de validation sur DEV ;
 - mécanisme commun de limitation des requêtes, avec persistance locale des délais 418/429 et reprise progressive ;
-- historique de performance reconstruit à partir des transactions et des clôtures UTC complètes ; rendement et drawdown indisponibles avant deux clôtures complètes ; benchmarks BTC/ETH d’achat-conservation construits sur les dates UTC communes, sans interpolation.
+- historique de performance reconstruit à partir des transactions et des clôtures UTC complètes ; rendement et drawdown historiques explicitement calculés sur ces clôtures ; courbe Atlas seule par défaut, comparaisons BTC/ETH d’achat-conservation facultatives ; dernier instantané Spot calculé avec la même valeur que le tableau de bord et relié à la dernière clôture par un trait en pointillés, avec un tooltip date/valeur/P&L depuis la création ; survol souris, appui/glissement tactile et navigation clavier ; export CSV distinguant les clôtures des instantanés, sans interpolation ;
+- répartition des actifs avec palette de couleurs distinctes ; sélection d'un actif par survol/toucher/clic/clavier pour afficher sa quantité, sa valeur et son poids dans le portefeuille.
 
 Les données de marché ne sont pas un prix d’exécution garanti. Le MVP n’émule ni la profondeur complète du carnet, ni le spread réel, ni le slippage. Les benchmarks représentent des simulations achat-conservation, pas une promesse ni une recommandation de performance.
 
-Le portefeuille est sauvegardé dans Supabase pour le compte connecté ; une copie locale de secours est isolée par identifiant utilisateur. Les écritures utilisent un contrôle de version optimiste pour détecter les modifications concurrentes. Les limites Binance sont appliquées au niveau IP : le verrouillage local protège les onglets et sessions d'un même profil, mais ne centralise pas les requêtes de plusieurs appareils ou utilisateurs partageant une IP. Une montée en charge publique nécessitera un proxy/cache serveur et une limitation centralisée. En cas de stockage local indisponible, le portefeuille reste référencé dans le cloud.
+Le portefeuille est sauvegardé dans Supabase pour le compte connecté ; une copie locale de secours reste isolée par identifiant utilisateur. Les écritures cloud utilisent un contrôle de version optimiste et des RPC limitées au compte authentifié. La nouvelle infrastructure de marché centralisée repose sur l'Edge Function `market-data`, un cache PostgreSQL privé et une réservation amont partagée qui respecte les limites Binance. Elle est déployée et testée sur Supabase DEV uniquement (version 15, JWT obligatoire) ; le projet Supabase Production conserve son ancienne architecture tant que le déploiement backend contrôlé n'a pas été effectué.
 
-**État au 30 novembre 2026 :** les livraisons #7, #8, #9, #10, #13, #14 et #12 sont fusionnées dans `main`. La dernière fusion est la PR [#12 — lisibilité de l’historique de performance](https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto/pull/12), fusionnée en squash le 30 novembre. Le HEAD Production est `c2c5004a03464d451d2d1cf67fc8e08aa600709f` ; le déploiement Vercel `dpl_v888KpBiy5ytDAj98VS8g85NAUGi` est `READY`. Deux commits de nettoyage ont été ajoutés après la livraison documentaire, sans différence de fichiers nette par rapport au HEAD précédent. La CI de `main` a exécuté 90 tests avec 0 échec. La séparation des projets Supabase DEV/Production est conservée. Le contrôle final de lecture du portefeuille Production après cette dernière livraison reste à effectuer manuellement, sans opération destructive.
+Les nouvelles migrations renforcent la validation comptable, la cohérence des clôtures UTC, l'isolation des portefeuilles et la suppression versionnée. Le tombstone de suppression ne conserve ni positions ni historique supprimés ; son payload synthétique vide permet une transition compatible avec l'ancien client. Les tests couvrent aussi les changements de compte en concurrence, les sauvegardes tardives, les quotas du stockage local et la réactivation explicite d'un portefeuille supprimé.
+
+**État du projet au 1er décembre 2026 :** le chapitre 13 et le favicon sont intégrés dans `main`. Le site Production est déployé sur le commit `d12dd8cea08a807ad3a051e3794598c18f0169f2` ; le déploiement Vercel `dpl_EbkcW2xqEcfE8sMteNwRB4ZRnDyj` est `READY`. La CI globale contrôle maintenant le catalogue de 25 chapitres, les neuf cours approfondis, les ancres de navigation, la syntaxe du site et les tests de l'Atelier.
+
+L'infrastructure avancée du portefeuille et du marché est validée séparément sur DEV : **129 tests Node réussis et 6 tests Deno Edge réussis** sur le candidat de livraison. Supabase DEV compte 12 migrations et l'Edge Function `market-data` v15 active ; Supabase Production conserve 3 migrations et aucune fonction `market-data`. Le déploiement du backend Production reste une opération séparée, avec sauvegarde préalable, migrations contrôlées et tests d'authentification. Aucun changement de base Production n'a été effectué dans cette phase.
 
 ## Atelier Atlas — authentification et sauvegarde cloud
 
 La livraison de l'authentification et de la synchronisation cloud est intégrée à main depuis la fusion de la PR #7. Le navigateur récupère la configuration via /api/atelier-config ; les variables Vercel distinguent le projet Supabase de développement (Preview ciblée) et celui de Production.
 
-Le portefeuille cloud est associé au compte authentifié. Les fonctions RPC utilisent auth.uid() pour identifier le propriétaire et appliquent un contrôle de version optimiste afin d'éviter l'écrasement silencieux d'une sauvegarde plus récente. Une copie locale de secours, isolée par identifiant utilisateur, reste disponible. Si le navigateur bloque totalement localStorage, l'initialisation du portefeuille cloud continue ; seule la copie locale de secours devient indisponible et l'interface l'indique.
+Le portefeuille cloud est associé au compte authentifié. Les fonctions RPC utilisent auth.uid() pour identifier le propriétaire et appliquent un contrôle de version optimiste afin d'éviter l'écrasement silencieux d'une sauvegarde plus récente. Une copie locale de secours, isolée par identifiant utilisateur, reste disponible. La synchronisation cloud conserve un tombstone de suppression partagé entre les appareils. La migration de l'ancienne clé locale non attribuée utilise désormais un verrou exclusif inter-onglets (`navigator.locks`) ; chaque onglet relit le propriétaire et les clés après acquisition du verrou, afin qu'un seul compte puisse recevoir la sauvegarde. Si le navigateur ne fournit pas ce verrou, un marqueur de quarantaine persistant interdit toute attribution automatique ultérieure, même après changement de navigateur ; la donnée historique reste intacte et nécessite une récupération manuelle. Si le navigateur bloque totalement localStorage, l'initialisation du portefeuille cloud continue ; seule la copie de secours devient indisponible et l'interface l'indique. Les échecs de nettoyage local après une suppression cloud sont également signalés.
 
 La recette DEV multi-comptes a vérifié la séparation des profils et portefeuilles. Une recette initiale Production a également validé l'inscription/connexion et la persistance du portefeuille. Le détail des environnements, migrations, avertissements de sécurité et contrôles est documenté dans atelier/CONFIGURATION-SUPABASE.md.
 
@@ -74,29 +79,27 @@ La recette DEV multi-comptes a vérifié la séparation des profils et portefeui
 Avec Node.js 22 ou une version compatible, depuis la racine du dépôt :
 
 ```bash
-node --test atelier/tests/*.test.js
+node --test site-quality.test.js atelier/tests/*.test.js
+deno check supabase/functions/market-data/index.ts
+deno test --allow-env supabase/functions/market-data/index.test.ts
 ```
+
+Le contrôle automatique GitHub Actions exécute ces vérifications sur les changements du site, de l'Atelier et de Supabase.
 
 Le laboratoire Bitcoin peut nécessiter HTTPS ou localhost pour certaines fonctions cryptographiques. Les simulations simplifient volontairement certains paramètres et ne remplacent pas un nœud Bitcoin réel.
 
-## Publication
+## Publication et préparation du lancement
 
 Le dépôt GitHub est relié à Vercel. La branche `main` alimente la Production.
 
 - Site public : https://atlas-crypto-three.vercel.app/
 - Atelier : https://atlas-crypto-three.vercel.app/atelier/
 - Laboratoire : https://atlas-crypto-three.vercel.app/laboratoire-bitcoin.html
-- Dépôt : https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto
-- PR #7 : livraison initiale de l'Atelier, fusionnée.
-- PR #8 : documentation et configuration Supabase/Production, fusionnée.
-- PR #9 : gestion des limitations Binance HTTP 418/429 sur l'historique, fusionnée.
-- PR #10 : récupération de l'interface après erreurs Supabase/réseau pendant la déconnexion, fusionnée.
-- PR #13 : synchronisation de la documentation après les correctifs Binance et Auth, fusionnée.
-- PR #14 : initialisation cloud maintenue lorsque le stockage local du navigateur est bloqué, fusionnée.
-- PR #12 : maturité de l'historique et lisibilité du graphique de performance, fusionnée le 30 novembre 2026.
-- HEAD Production : `51307d0d1005e5fb7bfe2d25949d06bb1140268c` ; déploiement Vercel `dpl_CfsB6ggTR27Y2xAZ9qQuxxPDQm6Q`, état `READY`.
-- CI de la PR #12 et CI après fusion sur `main` : 90 tests réussis, 0 échec ; syntaxe JavaScript et `git diff --check` validés.
-- Preview DEV finale de la PR #12 : déploiement READY sur le commit `f75a66b75076418fa8eb85484d66fdc8bc7aa768`. Le rendu desktop/mobile avait été validé sur le code d'interface avant la synchronisation, qui n'a pas modifié ces fichiers.
-- Le contrôle Runtime Vercel effectué juste après le passage du déploiement à READY n'a remonté aucune erreur ; cette vérification très précoce ne constitue pas une observation prolongée de stabilité.
+- Dépôt public : https://github.com/jeanbaptistelapoutre-pixel/Atlas-crypto
+- PR #20 — favicon : fusionnée dans `main`.
+- PR #19 — chapitre 13, synchronisation du catalogue et CI globale : fusionnée dans `main`.
+- PR #18 — portefeuille cloud et proxy/cache marché : encore en revue ; code et migrations sont validés sur DEV, mais le backend Supabase Production n'est pas encore livré.
 
-Avant d'ouvrir largement les inscriptions à l'Atelier, renforcer d'abord la validation comptable côté serveur des portefeuilles RPC sur DEV, puis préparer une livraison Production séparée. Configurer également un SMTP personnalisé avec domaine d'envoi vérifié et développer un proxy/cache de marché avec limitation centralisée avant une montée en charge : les appels de marché restent actuellement effectués depuis le navigateur.
+Avant l'ouverture publique de l'Atelier, il faudra terminer le déploiement contrôlé de ses migrations et de l'Edge Function sur Supabase Production, faire une sauvegarde vérifiée, configurer un SMTP personnalisé avec domaine d'envoi vérifié, compléter les pages légales et de confidentialité, et finaliser les contrôles de sécurité, de performances et de supervision.
+
+Les simulations sont pédagogiques et ne constituent ni un service d'exécution d'ordres ni un conseil en investissement.

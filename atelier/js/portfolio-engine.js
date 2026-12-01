@@ -3,7 +3,12 @@
   const MONEY_SCALE = 1000000n;
   const ASSET_SCALE = 100000000n;
   const PRICE_SCALE = 100000000n;
+  const DAY_MS = 86400000;
   const pow10 = (digits) => 10n ** BigInt(digits);
+
+  function isUtcDailyCloseTimestamp(timestamp) {
+    return Number.isSafeInteger(timestamp) && timestamp > 0 && timestamp % DAY_MS === DAY_MS - 1;
+  }
 
   function parseUnits(value, scaleDigits, {allowZero=false}={}) {
     const text = String(value ?? '').trim().replace(',', '.');
@@ -46,7 +51,8 @@
     };
     if (!portfolio || portfolio.schemaVersion !== 1 || !Array.isArray(portfolio.transactions) || portfolio.transactions.length>10000 || !portfolio.assets || typeof portfolio.assets !== 'object' || Array.isArray(portfolio.assets)) return false;
     const createdAt=canonicalTimestamp(portfolio.createdAt);
-    if(createdAt===null) return false;
+    const latestAllowedTimestamp=Date.now()+5*60*1000;
+    if(createdAt===null||createdAt>latestAllowedTimestamp) return false;
     if (!unsigned(portfolio.cashMicro) || !unsigned(portfolio.initialCapitalMicro) || !signed(portfolio.realizedPnlMicro) || !unsigned(portfolio.totalFeesMicro) || !Number.isInteger(portfolio.feeBps) || portfolio.feeBps<0 || portfolio.feeBps>200) return false;
     const initialCapital=BigInt(portfolio.initialCapitalMicro);
     if(initialCapital<100000000n||initialCapital>100000000000000n)return false;
@@ -67,7 +73,7 @@
         if(typeof tx.id!=='string'||!tx.id||tx.id.length>128||transactionIds.has(tx.id))return false;
         transactionIds.add(tx.id);
         const time=canonicalTimestamp(tx.timestamp);
-        if(time===null||time<createdAt||(previousTimestamp!==null&&time<=previousTimestamp))return false;
+        if(time===null||time<createdAt||time>latestAllowedTimestamp||(previousTimestamp!==null&&time<=previousTimestamp))return false;
         previousTimestamp=time;
         if(!decimal(tx.quantity)||!decimal(tx.price)||!unsigned(tx.grossMicro)||!unsigned(tx.feeMicro)||!unsigned(tx.netMicro)||!signed(tx.realizedPnlMicro)) return false;
         if(tx.source!==undefined&&(typeof tx.source!=='string'||tx.source.length>100))return false;
@@ -255,7 +261,11 @@
     let complete=true;
     for(const [symbol,holding] of Object.entries(portfolio.assets)){
       const mark=prices[symbol]?.price;
-      if(!mark){complete=false;positions.push({symbol,quantityUnits:holding.quantityUnits,costBasisMicro:holding.costBasisMicro,missingPrice:true});continue;}
+      if(typeof mark!=='string'||!Number.isFinite(Number(mark))||Number(mark)<=0) {
+        complete=false;
+        positions.push({symbol,quantityUnits:holding.quantityUnits,costBasisMicro:holding.costBasisMicro,missingPrice:true});
+        continue;
+      }
       const price=parseUnits(mark,8);
       const value=notionalMicro(BigInt(holding.quantityUnits),price);
       const cost=BigInt(holding.costBasisMicro);
@@ -277,7 +287,7 @@
       for(const candle of candles||[]) {
         const closeTime=Number(candle[0]);
         const closePrice=String(candle[1]);
-        if(Number.isFinite(closeTime)&&closeTime>0&&/^\d+(?:[.]\d{1,8})?$/.test(closePrice)&&parseUnits(closePrice,8,{allowZero:true})>0n) {
+        if(isUtcDailyCloseTimestamp(closeTime)&&/^\d+(?:[.]\d{1,8})?$/.test(closePrice)&&Number.isFinite(Number(closePrice))&&Number(closePrice)>0&&parseUnits(closePrice,8,{allowZero:true})>0n) {
           map.set(closeTime,closePrice);
           timestamps.add(closeTime);
         }
@@ -354,24 +364,24 @@
     if(!['BTC','ETH'].includes(symbol))throw new Error('Benchmark non pris en charge.');
     const capital=BigInt(initialCapitalMicro);
     if(capital<=0n)throw new Error('Le capital de référence doit être positif.');
-    const peerSymbol=symbol==='BTC'?'ETH':'BTC';
     const buildPriceMap=candles=>{
       const map=new Map();
       for(const candle of candles||[]) {
         if(!Array.isArray(candle)||candle.length<2)continue;
         const timestamp=Number(candle[0]);
         const price=String(candle[1]);
-        if(Number.isFinite(timestamp)&&timestamp>0&&/^\d+(?:[.]\d{1,8})?$/.test(price)&&parseUnits(price,8,{allowZero:true})>0n)map.set(timestamp,price);
+        if(isUtcDailyCloseTimestamp(timestamp)&&/^\d+(?:[.]\d{1,8})?$/.test(price)&&Number.isFinite(Number(price))&&Number(price)>0&&parseUnits(price,8,{allowZero:true})>0n)map.set(timestamp,price);
       }
       return map;
     };
     const priceMap=buildPriceMap(candlesBySymbol?.[symbol]);
-    const peerPriceMap=buildPriceMap(candlesBySymbol?.[peerSymbol]);
+    // Each optional benchmark is independent. A missing ETH close must not
+    // erase an otherwise valid BTC observation (or the reverse).
     const dailyPoints=portfolioPoints
       .filter(point=>point&&point.kind==='daily-close'&&Number.isFinite(point.timestamp))
       .slice()
       .sort((a,b)=>a.timestamp-b.timestamp)
-      .filter(point=>priceMap.has(point.timestamp)&&peerPriceMap.has(point.timestamp));
+      .filter(point=>priceMap.has(point.timestamp));
     const first=dailyPoints[0];
     if(!first)return {symbol,baseTimestamp:null,basePrice:null,points:[]};
     const basePrice=parseUnits(priceMap.get(first.timestamp),8);
@@ -418,10 +428,56 @@
       items:weighted.map(({symbol,valueMicro,shareBps})=>({symbol,valueMicro,shareBps:Number(shareBps)}))
     };
   }
+  function isMarketQuoteTradable(updatedAt, stale=false, now=Date.now(), maxAgeMs=120000) {
+    if(stale!==false||!Number.isSafeInteger(now)||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<=0)return false;
+    if(typeof updatedAt!=='string')return false;
+    const timestamp=Date.parse(updatedAt);
+    if(!Number.isFinite(timestamp)||timestamp<=0||timestamp>now)return false;
+    const age=now-timestamp;
+    return age>=0&&age<maxAgeMs;
+  }
+
+  function buildCurrentPortfolioPoint(valuation, timestamp, {stale=false}={}) {
+    const time=typeof timestamp==='string'?Date.parse(timestamp):Number(timestamp);
+    if(!valuation||valuation.complete!==true||valuation.totalValueMicro===null||valuation.totalValueMicro===undefined)return null;
+    const value=String(valuation.totalValueMicro);
+    if(!/^\d+$/.test(value)||BigInt(value)<=0n)return null;
+    if(!Number.isSafeInteger(time)||time<=0||time>Date.now())return null;
+    return {
+      timestamp:time,
+      valueMicro:value,
+      kind:'spot-current',
+      stale:Boolean(stale),
+      source:'Binance Spot'
+    };
+  }
+
+  function buildCurrentBenchmarkPoint(initialCapitalMicro, basePrice, spotPrice, timestamp, {stale=false}={}) {
+    const time=typeof timestamp==='string'?Date.parse(timestamp):Number(timestamp);
+    if(!Number.isSafeInteger(time)||time<=0||time>Date.now())return null;
+    try {
+      const capital=BigInt(initialCapitalMicro);
+      const base=parseUnits(String(basePrice),8);
+      const current=parseUnits(String(spotPrice),8);
+      if(capital<=0n||base<=0n||current<=0n)return null;
+      const value=(capital*current)/base;
+      if(value<=0n)return null;
+      return {
+        timestamp:time,
+        valueMicro:value.toString(),
+        kind:'spot-current',
+        stale:Boolean(stale),
+        source:'Binance Spot'
+      };
+    } catch {
+      return null;
+    }
+  }
+
   function setFeeBps(portfolio, value) {
     const percent=parseUnits(value,2,{allowZero:true});
     if(percent>200n)throw new Error('La commission doit être comprise entre 0 et 2 %.');
     return {...portfolio,feeBps:Number(percent)};
   }
-  window.AtlasPortfolioEngine={MONEY_SCALE,ASSET_SCALE,PRICE_SCALE,parseUnits,unitsToString,notionalMicro,quantityUnits,feeMicro,createPortfolio,previewBuy,previewBuyByQuantity,previewSell,previewSellByGross,applyTrade,valuePortfolio,buildDailyPerformance,summarizeDailyPerformance,buildBenchmarkPerformance,buildPortfolioAllocation,setFeeBps,safePortfolio};
+  window.AtlasPortfolioEngine={MONEY_SCALE,ASSET_SCALE,PRICE_SCALE,parseUnits,unitsToString,notionalMicro,quantityUnits,feeMicro,createPortfolio,previewBuy,previewBuyByQuantity,previewSell,previewSellByGross,applyTrade,valuePortfolio,buildDailyPerformance,summarizeDailyPerformance,buildBenchmarkPerformance,buildPortfolioAllocation,buildCurrentPortfolioPoint,buildCurrentBenchmarkPoint,isMarketQuoteTradable,setFeeBps,safePortfolio};
 })();

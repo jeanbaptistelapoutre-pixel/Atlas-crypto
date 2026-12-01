@@ -44,11 +44,11 @@ test('Production configuration accepts a separate production project', () => {
   const config = atelierConfigHandler.getPublicSupabaseConfig({
     VERCEL_ENV: 'production',
     ATLAS_SUPABASE_ENV: 'production',
-    ATLAS_SUPABASE_URL: 'https://atlas-prod.supabase.co',
+    ATLAS_SUPABASE_URL: 'https://ymouldtdcifoojhgjcox.supabase.co',
     ATLAS_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_prod_test_key'
   });
 
-  assert.equal(config.url, 'https://atlas-prod.supabase.co');
+  assert.equal(config.url, 'https://ymouldtdcifoojhgjcox.supabase.co');
   assert.equal(config.publishableKey, 'sb_publishable_prod_test_key');
 });
 

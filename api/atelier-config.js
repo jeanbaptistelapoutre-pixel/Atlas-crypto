@@ -44,6 +44,16 @@ function getPublicSupabaseConfig(env = process.env) {
     throw new Error('Supabase URL is not an allowed project URL.');
   }
 
+  // This project intentionally uses one DEV Supabase project for every
+  // Preview and one separate PROD project. A deployment marker alone is not
+  // sufficient protection against a wrongly copied URL environment variable.
+  const expectedProjectRef = expectedEnvironment === 'production'
+    ? 'ymouldtdcifoojhgjcox'
+    : 'clddyqyewsimspmizlnc';
+  if (parsedUrl.hostname !== expectedProjectRef + '.supabase.co') {
+    throw new Error('Supabase project does not match the deployment environment.');
+  }
+
   if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publishableKey)) {
     throw new Error('Only a Supabase Publishable key can be exposed to the browser.');
   }
