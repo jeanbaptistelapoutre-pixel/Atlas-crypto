@@ -413,6 +413,7 @@ Définir au premier usage et inclure dans le glossaire contextuel :
 - footprint ;
 - imbalance ;
 - POC (Point of Control) ;
+- VPOC (Volume Point of Control), libellé utilisé par certains outils pour préciser le POC issu du volume ;
 - Volume Profile ;
 - VAH / VAL (Value Area High / Low) ;
 - VWAP (Volume Weighted Average Price) ;
