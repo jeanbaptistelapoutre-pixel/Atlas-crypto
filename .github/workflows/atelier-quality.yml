@@ -60,7 +60,7 @@ jobs:
         run: |
           node -e 'const c = JSON.parse(require("node:fs").readFileSync("chapitres.json", "utf8")); if (c.length !== 25) throw new Error("Expected 25 chapters"); console.log("25 chapter entries: OK");'
       - name: Run site and Atelier tests
-        run: node --test site-quality.test.js atelier/tests/*.test.js
+        run: node --test site-quality.test.js chapter13-visualizations.test.js atelier/tests/*.test.js
       - name: Check patch whitespace
         shell: bash
         run: |
