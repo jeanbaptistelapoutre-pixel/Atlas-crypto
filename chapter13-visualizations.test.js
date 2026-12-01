@@ -96,7 +96,8 @@ test("the four synchronized Futures CVD / Open Interest scenarios use signed cha
     assert.ok(svg.includes(label), "Missing synchronized panel label: " + label);
   }
   assert.ok(svg.includes("#20c997"), "positive OI changes should use the trading green");
-  assert.ok(svg.includes("#ff5b73"), "negative OI changes should use the trading red");
+  const contracting = visuals.renderOISVG("up-down");
+  assert.ok(contracting.includes("#ff5b73"), "negative OI changes should use the trading red");
   assert.ok(svg.includes("OI précédent"), "the data table needs an explicit previous OI baseline");
 });
 
