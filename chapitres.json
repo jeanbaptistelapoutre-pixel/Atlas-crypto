@@ -99,9 +99,9 @@
     "part": "Marchés",
     "title": "Carnet d'ordres et microstructure",
     "lead": "Comment une intention devient une transaction : carnet, appariement et données de flux, sans confondre ordres affichés, échanges exécutés et estimations.",
-    "detail": "Tu vas lire le DOM et le tape, comprendre le footprint, le Delta et le CVD, puis découvrir l'Open Interest et le funding des contrats dérivés.",
-    "focus": "Chaque mesure dépend d'une source, d'une méthode et d'un périmètre : spot, futures à échéance ou perpétuels.",
-    "caution": "Aucun indicateur ni carte de liquidations ne prédit à lui seul la direction future du prix."
+    "detail": "Tu vas lire le DOM et le tape, comprendre le footprint, le Delta et le CVD, puis situer ces flux avec le Volume Profile, la VWAP et le TPO avant de découvrir l'Open Interest et le funding des contrats dérivés.",
+    "focus": "Chaque mesure dépend d'une source, d'une méthode, d'un ancrage et d'un périmètre : spot, futures à échéance ou perpétuels. Volume Profile, VWAP et TPO ne mesurent pas la même chose.",
+    "caution": "Aucun indicateur, divergence de CVD ou carte de liquidations ne prédit à lui seul la direction future du prix."
   },
   {
     "part": "Marchés",
