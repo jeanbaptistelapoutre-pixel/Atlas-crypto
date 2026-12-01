@@ -98,7 +98,7 @@ test("the four synchronized Futures CVD / Open Interest scenarios use signed cha
   assert.ok(svg.includes("#20c997"), "positive OI changes should use the trading green");
   const contracting = visuals.renderOISVG("up-down");
   assert.ok(contracting.includes("#ff5b73"), "negative OI changes should use the trading red");
-  assert.ok(svg.includes("OI précédent"), "the data table needs an explicit previous OI baseline");
+
 });
 
 test("liquidation heatmap is a time-price matrix with relative model intensity, not liquidation amounts", () => {
@@ -141,6 +141,7 @@ test("the enhanced lesson integrates all visual panels and keeps the existing or
   ]) assert.ok(enhanced.includes(`id=\"${id}\"`), `Missing panel ${id}`);
   assert.ok(enhanced.includes('id=\"m13-order-sim\"'));
   assert.ok(enhanced.includes('id=\"m13-oi-lab\"'));
+  assert.ok(enhanced.includes("OI précédent"), "the OI table should show the previous observation used as the delta baseline");
   assert.ok(!enhanced.includes('id=\"m13-delta-lab\"'));
   assert.ok(!enhanced.includes('class=\"m13-footprint\"'));
   assert.ok(!enhanced.includes('class=\"m13-tape-example\"'));
