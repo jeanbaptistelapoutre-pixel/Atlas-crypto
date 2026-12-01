@@ -102,7 +102,7 @@ test("chapter 13 keeps its 13-question quiz internally consistent", () => {
     "VWAP",
     "TPO",
     "CVD Spot",
-    "multi-venues",
+    "CVD (3 venues)",
   ]) {
     assert.ok(chapter.html.includes(concept), `Chapter 13 is missing ${concept}`);
   }
