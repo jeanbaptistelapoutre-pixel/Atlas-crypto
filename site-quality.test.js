@@ -86,10 +86,12 @@ test("chapter 5 case-study cards keep labels and titles in separate responsive c
   assert.match(labelRule[1], /grid-column:1/);
   assert.match(labelRule[1], /grid-row:1 \/ span 2/);
 
-  const mobileRule = css.match(/@media\(max-width:760px\)\{([\s\S]*?)\n\}/);
-  assert.ok(mobileRule, "Missing 760px responsive breakpoint");
-  assert.match(mobileRule[1], /ch5-case-steps article\{grid-template-columns:minmax\(0,1fr\)/);
-  assert.match(mobileRule[1], /ch5-case-steps b,#lesson-content \.ch5-case-steps p\{grid-column:1/);
+  const mobileStart = css.lastIndexOf("@media(max-width:760px){");
+  const mobileEnd = css.indexOf("\n}", mobileStart);
+  assert.ok(mobileStart >= 0 && mobileEnd > mobileStart, "Missing chapter 5 mobile breakpoint");
+  const mobileRule = css.slice(mobileStart, mobileEnd);
+  assert.match(mobileRule, /ch5-case-steps article\{grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(mobileRule, /ch5-case-steps b,#lesson-content \.ch5-case-steps p\{grid-column:1/);
 });
 
 test("chapter 5 fee calculator matches the two-input/two-output teaching example", () => {
