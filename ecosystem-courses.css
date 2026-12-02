@@ -155,10 +155,10 @@
 #lesson-content .e6-oracle-flow small{display:block;margin-top:5px;color:#536174;font-size:10px}
 #lesson-content .e6-oracle-flow>span{color:#0369a1;text-align:center;font-weight:800}
 #lesson-content .e6-case-steps{display:grid;gap:9px;margin:22px 0}
-#lesson-content .e6-case-steps article{position:relative;padding:15px 16px 15px 145px}
-#lesson-content .e6-case-steps article>span{position:absolute;left:16px;top:18px;color:#0369a1;font-size:9px;font-weight:800;letter-spacing:.1em}
-#lesson-content .e6-case-steps b{color:#172033;font-size:13px}
-#lesson-content .e6-case-steps p{margin:6px 0 0;color:#475569!important;font-size:11px!important;line-height:1.6!important}
+#lesson-content .e6-case-steps article{display:grid;grid-template-columns:minmax(118px,132px) minmax(0,1fr);column-gap:16px;row-gap:6px;align-items:start;padding:15px 16px}
+#lesson-content .e6-case-steps article>span{position:static;grid-column:1;grid-row:1 / span 2;align-self:start;margin:3px 0 0;color:#0369a1;font-size:9px;font-weight:800;letter-spacing:.1em}
+#lesson-content .e6-case-steps b{grid-column:2;grid-row:1;display:block;min-width:0;color:#172033;font-size:13px}
+#lesson-content .e6-case-steps p{grid-column:2;grid-row:2;min-width:0;margin:6px 0 0;color:#475569!important;font-size:11px!important;line-height:1.6!important}
 #lesson-content .e6-case-result{margin:22px 0;padding:18px;border:1px solid #99f6e4;border-left:4px solid #0f766e;border-radius:9px;background:#f0fdfa}
 #lesson-content .e6-case-result>span{display:block;color:#0f766e;font-size:9px;font-weight:800;letter-spacing:.12em}
 #lesson-content .e6-case-result>b{display:block;margin:8px 0;color:#134e4a;font-size:15px}
@@ -200,8 +200,9 @@
   #lesson-content .e6-state-flow>i{transform:rotate(90deg)}
   #lesson-content .e6-three-layers{grid-template-columns:1fr}
   #lesson-content .e6-three-layers>span{transform:rotate(90deg)}
-  #lesson-content .e6-case-steps article{padding:15px}
-  #lesson-content .e6-case-steps article>span{position:static;display:block;margin-bottom:6px}
+  #lesson-content .e6-case-steps article{grid-template-columns:minmax(0,1fr);column-gap:0;row-gap:6px;padding:15px}
+  #lesson-content .e6-case-steps article>span{position:static;display:block;grid-column:1;grid-row:auto;margin:0 0 2px}
+  #lesson-content .e6-case-steps b,#lesson-content .e6-case-steps p{grid-column:1;grid-row:auto}
 }
 @media(max-width:560px){
   #lesson-content .e6-compare,#lesson-content .e6-account-grid,#lesson-content .e6-tx-parts,#lesson-content .e6-read-write,
@@ -332,3 +333,7 @@
   font-size:12px!important;
   line-height:1.7!important;
 }
+
+/* Chapter 6 glossary: keep the optional technical group visually nested and clearly separated. */
+#lesson-content #e6-glossaire .e6-advanced-glossary{margin-top:14px}
+#lesson-content #e6-glossaire .e6-advanced-glossary .btc-glossary{margin:0 12px 14px}

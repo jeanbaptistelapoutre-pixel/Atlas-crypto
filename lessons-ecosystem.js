@@ -4,7 +4,7 @@
 window.ATLAS_LESSONS = window.ATLAS_LESSONS || {};
 Object.assign(window.ATLAS_LESSONS, {
   6: {
-    minutes: 35,
+    minutes: 30,
     level: 'Débutant · aucun prérequis de programmation',
     objectives: [
       'Expliquer ce qui distingue Ethereum d’un simple registre de transactions.',
@@ -36,7 +36,7 @@ Object.assign(window.ATLAS_LESSONS, {
     <span class="lesson-kicker">Avant de commencer · 01 / 05 du parcours écosystème</span>
     <h2>Ethereum ne sert pas seulement à transférer une monnaie : il permet aussi d’exécuter des programmes partagés par tout un réseau.</h2>
     <p>Tu vas découvrir comment un programme peut recevoir une instruction, vérifier des conditions, modifier des informations et produire un résultat que les participants du réseau peuvent contrôler. Nous partirons d’un exemple très concret avant d’expliquer les mécanismes techniques.</p>
-    <div class="objective-tags"><span>Débutant</span><span>35 min environ</span><span>7 objectifs</span></div>
+    <div class="objective-tags"><span>Débutant</span><span>30 min environ</span><span>7 objectifs</span></div>
   </div>
   <aside class="objectives-side">
     <b>À la fin de ce chapitre</b>
@@ -79,7 +79,7 @@ Object.assign(window.ATLAS_LESSONS, {
   <div class="lesson-callout lesson-callout-muted"><strong>Ne confonds pas compte et portefeuille</strong><p>Un portefeuille est l’outil qui aide à gérer des clés, afficher les comptes et préparer des opérations. Un compte est une entité enregistrée dans l’état d’Ethereum. L’application de portefeuille n’est donc pas l’endroit où les ETH sont physiquement stockés.</p></div>
   <details class="e6-advanced"><summary>Pour aller plus loin : les données d’un compte</summary><div class="e6-advanced-body">
     <p>Dans le modèle classique, un compte comporte notamment un solde, un nonce (un compteur qui ordonne ses transactions), un code éventuel et des données de stockage. Un compte contrôlé par une clé n’a normalement pas de code de contrat associé ; un compte de contrat possède du code.</p>
-    <p>Depuis la mise à niveau Pectra en 2025, l’EIP-7702 permet notamment à un compte EOA d’autoriser la délégation de son exécution à du code de contrat déjà déployé. La clé privée de l’EOA conserve le contrôle de l’autorisation. La distinction EOA / contrat reste une base utile pour apprendre, mais certaines expériences modernes combinent désormais des propriétés des deux modèles.</p>
+    <p>Depuis la mise à niveau Pectra en 2025, l’EIP-7702 permet à un compte EOA d’autoriser la délégation de son exécution à du code de contrat déjà déployé, sans le transformer en compte de contrat classique. La clé privée de l’EOA conserve le contrôle de l’autorisation. Une délégation reste active jusqu’à ce qu’elle soit remplacée ou supprimée ; une signature d’autorisation mal comprise peut donc exposer les actifs du compte au code désigné. La distinction EOA / contrat reste une base utile pour apprendre, mais certaines expériences modernes combinent désormais des propriétés des deux modèles.</p>
   </div></details>
 </section>
 
@@ -135,7 +135,7 @@ Object.assign(window.ATLAS_LESSONS, {
     <article><span>DESTINATAIRE</span><b>À qui ou à quoi ?</b><p>Un compte ou l’adresse du contrat visé.</p></article>
     <article><span>VALEUR</span><b>Quel montant d’ETH ?</b><p>La quantité d’ether éventuellement transférée avec l’opération.</p></article>
     <article><span>DONNÉES</span><b>Quelle instruction ?</b><p>Des données qui peuvent préciser la fonction et les paramètres à transmettre au contrat.</p></article>
-    <article><span>GAS</span><b>Quel budget de calcul ?</b><p>La limite de ressources que l’expéditeur accepte de mobiliser pour l’exécution.</p></article>
+    <article><span>BUDGET DE GAS</span><b>Quel plafond de ressources ?</b><p>Le <em>gas limit</em> fixe le maximum que l’expéditeur autorise pour l’exécution de la transaction.</p></article>
     <article><span>NONCE</span><b>Quel ordre ?</b><p>Un compteur propre au compte qui impose un ordre aux transactions successives et empêche la réutilisation d’un même nonce.</p></article>
   </div>
   <h3>Appeler un contrat ou simplement lire une information ?</h3>
@@ -146,13 +146,12 @@ Object.assign(window.ATLAS_LESSONS, {
   </div>
   <div class="lesson-callout lesson-callout-muted"><strong>Une subtilité utile</strong><p>Une fonction dite <em>view</em> ou <em>pure</em> indique qu’elle ne modifie pas l’état lorsqu’elle est appelée de cette manière. Elle peut toutefois être exécutée à l’intérieur d’une autre transaction ; dans ce contexte, son calcul participe à la consommation de gas de l’opération globale.</p></div>
   <p>Une fois diffusée, la transaction est vérifiée et peut être incluse dans un bloc. Les nœuds exécutent les opérations selon les règles du protocole. Si le résultat est valide, le bloc fait évoluer l’état partagé. Le nombre de confirmations et la finalité dépendent ensuite du mécanisme de consensus d’Ethereum. Une transaction peut donc être incluse dans un bloc sans que ce bloc soit déjà finalisé.</p>
-  <div class="e6-pos-note">
-    <span>QUI CONTRIBUE À SÉCURISER LE RÉSEAU ?</span>
-    <h3>Ethereum fonctionne avec la preuve d’enjeu (Proof of Stake).</h3>
+  <div class="lesson-callout lesson-callout-muted"><strong>Inclusion et finalité sont deux étapes différentes</strong><p>Ethereum utilise la preuve d’enjeu : des validateurs proposent et attestent les blocs. Une transaction peut d’abord être incluse dans un bloc, puis devenir finalisée lorsque le consensus atteint le seuil prévu. Les mécanismes de validation et de finalité sont expliqués dans l’approfondissement.</p></div>
+  <details class="e6-advanced"><summary>Pour aller plus loin : preuve d’enjeu et finalité</summary><div class="e6-advanced-body">
     <p>Depuis 2022, Ethereum n’utilise plus le minage par preuve de travail pour produire ses blocs. Des validateurs immobilisent de l’ETH en garantie et participent au processus. À chaque créneau, le protocole sélectionne un validateur chargé de proposer un bloc ; des validateurs désignés attestent ensuite les blocs qu’ils considèrent valides. Il ne s’agit pas de deux groupes permanents : un même validateur peut proposer un bloc à un moment et attester à un autre. Des récompenses encouragent la participation correcte ; des pénalités peuvent sanctionner certains comportements interdits.</p>
     <p>Détenir de l’ETH ne fait pas automatiquement de chaque utilisateur un validateur. La validation suppose une participation technique et économique au mécanisme de preuve d’enjeu.</p>
-  </div>
-  <div class="lesson-callout lesson-callout-muted"><strong>Inclusion et finalité, ce n’est pas la même chose</strong><p>L’inclusion signifie que la transaction apparaît dans un bloc. Les validateurs votent sur des points de contrôle, des repères placés au début des époques. Lorsque les votes représentant au moins deux tiers de l’ETH mis en jeu établissent le lien requis entre deux points de contrôle successifs, le plus ancien est finalisé. Une transaction incluse dans un bloc finalisé est considérée comme solidement établie : revenir dessus impliquerait une défaillance majeure du consensus et de lourdes pénalités économiques.</p></div>
+    <p>L’inclusion signifie que la transaction apparaît dans un bloc. Les validateurs votent sur des points de contrôle, des repères placés au début des époques. Lorsque les votes représentant au moins deux tiers de l’ETH mis en jeu établissent le lien requis entre deux points de contrôle successifs, le plus ancien est finalisé. Une transaction incluse dans un bloc finalisé est considérée comme solidement établie : revenir dessus impliquerait une défaillance majeure du consensus et de lourdes pénalités économiques.</p>
+  </div></details>
 </section>
 
 <section class="lesson-section" id="e6-gas">
@@ -181,7 +180,8 @@ Object.assign(window.ATLAS_LESSONS, {
   <div class="e6-fee-flow"><article><span>BASE FEE</span><b>Brûlée</b><p>La part correspondant aux frais de base est retirée de la circulation : elle n’est pas versée au validateur.</p></article><article><span>PRIORITY FEE</span><b>Versée au validateur</b><p>La part de priorité revient au validateur qui inclut la transaction dans le bloc.</p></article></div>
   <div class="lesson-callout"><strong>Une transaction qui échoue peut quand même coûter des frais</strong><p>Si le code rencontre une condition qui annule l’opération, les changements d’état sont annulés. Mais le réseau a tout de même effectué du calcul : le gas déjà consommé doit être payé. Le gas protège donc aussi le réseau contre les programmes qui consommeraient des ressources sans limite.</p></div>
   <details class="e6-advanced"><summary>Pour aller plus loin : gas limit, maxFeePerGas et remboursement</summary><div class="e6-advanced-body">
-    <p>Le gas limit est le budget maximal de gas que la transaction peut consommer. Le paramètre <em>maxFeePerGas</em> fixe le prix maximal que l’expéditeur accepte de payer par unité, tandis que le prix effectif dépend des frais de base et de la priorité retenue. Si le plafond est supérieur au prix effectivement appliqué, la différence n’est pas facturée.</p>
+    <p>Le <em>gas limit</em> est le budget maximal de gas que la transaction peut consommer. Le paramètre <em>maxFeePerGas</em> fixe le prix total maximal que l’expéditeur accepte de payer par unité, tandis que <em>maxPriorityFeePerGas</em> fixe le plafond du supplément destiné au validateur.</p>
+    <p>Le supplément effectivement payé ne peut pas dépasser le plafond de priorité ni la marge restante sous <em>maxFeePerGas</em> une fois les frais de base pris en compte. Si le plafond maximal est supérieur au prix effectif, la différence n’est pas facturée.</p>
     <p>Le coût final se calcule à partir du gas effectivement consommé et du prix effectif par unité, pas en multipliant systématiquement le gas limit par le plafond maximal.</p>
   </div></details>
 </section>
@@ -227,33 +227,35 @@ Object.assign(window.ATLAS_LESSONS, {
 <section class="lesson-section" id="e6-glossaire">
   <span class="lesson-kicker">09 · Le vocabulaire sans jargon</span><h2>Glossaire essentiel.</h2>
   <p>Les notions principales sont expliquées ici et certaines apparaissent aussi directement dans le cours. Ouvre une définition pour réviser sans devoir mémoriser tous les termes dès la première lecture.</p>
-  <div class="btc-glossary">
+  <div class="btc-glossary e6-glossary-essential">
     <details><summary>Ethereum</summary><p>Réseau blockchain public qui conserve un état partagé et permet d’exécuter des contrats intelligents selon des règles communes.</p></details>
     <details><summary>Ether (ETH)</summary><p>Actif natif d’Ethereum. Il sert notamment à payer les frais d’exécution et peut être transféré entre comptes.</p></details>
     <details><summary>État (state)</summary><p>Ensemble des informations actuelles suivies par le réseau : soldes, compteurs, code des contrats et données persistantes.</p></details>
     <details><summary>Compte EOA</summary><p>Compte contrôlé par une clé privée, généralement utilisé par une personne via un portefeuille pour signer des transactions.</p></details>
     <details><summary>Compte de contrat</summary><p>Compte associé à du code déployé sur Ethereum, qui s’exécute lorsqu’il est appelé.</p></details>
     <details><summary>Contrat intelligent (smart contract)</summary><p>Programme déployé à une adresse sur une blockchain compatible, dont les fonctions appliquent des règles au contexte et aux données reçues.</p></details>
-    <details><summary>Solidity</summary><p>Langage de programmation couramment utilisé pour écrire des contrats intelligents destinés à l’EVM.</p></details>
-    <details><summary>Bytecode</summary><p>Forme compilée du programme, composée d’instructions que l’EVM peut exécuter.</p></details>
-    <details><summary>Déploiement</summary><p>Opération qui publie un nouveau contrat sur un réseau. Sur Ethereum, elle prend la forme d’une transaction et consomme du gas.</p></details>
     <details><summary>EVM</summary><p>Ethereum Virtual Machine : environnement d’exécution qui définit comment le code des contrats est interprété et comment l’état évolue.</p></details>
     <details><summary>Transaction</summary><p>Instruction signée et envoyée au réseau pour transférer de l’ETH ou déclencher une opération, par exemple l’appel d’un contrat.</p></details>
-          <details><summary>Nonce</summary><p>Compteur associé à un compte. Pour les transactions classiques envoyées par un compte contrôlé par une clé, il aide à imposer leur ordre et empêche la réutilisation d’un même numéro de transaction.</p></details>
     <details><summary>Gas</summary><p>Unité qui mesure les ressources nécessaires à l’exécution des opérations sur Ethereum.</p></details>
     <details><summary>Gas limit</summary><p>Quantité maximale de gas que l’expéditeur autorise pour une transaction donnée.</p></details>
     <details><summary>Gwei</summary><p>Sous-unité de l’ETH utilisée notamment pour exprimer les prix du gas. Un gwei vaut 0,000000001 ETH.</p></details>
     <details><summary>Base fee</summary><p>Prix de base du gas fixé par le protocole pour un bloc. Cette part des frais est brûlée.</p></details>
     <details><summary>Priority fee</summary><p>Supplément proposé pour inciter un validateur à inclure une transaction. Il est versé au validateur qui la produit dans un bloc.</p></details>
-    <details><summary>Storage</summary><p>Espace où un contrat conserve des données persistantes dans l’état du réseau.</p></details>
-    <details><summary>Événement (event)</summary><p>Information émise par un contrat dans les journaux d’une transaction pour que des applications puissent repérer certaines actions.</p></details>
     <details><summary>Oracle</summary><p>Service ou mécanisme qui transmet à un contrat une information issue de l’extérieur de la blockchain.</p></details>
-    <details><summary>Validateur</summary><p>Participant qui met de l’ETH en jeu selon les règles du protocole. Selon le créneau et son rôle, il peut être sélectionné pour proposer un bloc ou être désigné pour attester un bloc.</p></details>
-          <details><summary>Finalité</summary><p>Propriété du consensus indiquant qu’un bloc est considéré comme solidement établi dans l’historique d’Ethereum. Elle repose sur l’accord d’au moins deux tiers de l’ETH mis en jeu sur les points de contrôle concernés ; revenir sur un bloc finalisé entraînerait de lourdes pénalités économiques.</p></details>
-    <details><summary>Preuve d’enjeu (Proof of Stake)</summary><p>Mécanisme de consensus dans lequel des validateurs immobilisent une mise et peuvent subir des pénalités s’ils enfreignent certaines règles.</p></details>
-    <details><summary>Composabilité</summary><p>Capacité de contrats à appeler et réutiliser les fonctions d’autres contrats pour former des applications plus complexes.</p></details>
-    <details><summary>Réversion (revert)</summary><p>Annulation des changements d’état d’une exécution lorsqu’une condition provoque l’échec du contrat. Le gas déjà consommé reste dû.</p></details>
   </div>
+  <details class="e6-advanced e6-advanced-glossary"><summary>Pour aller plus loin : 11 notions techniques</summary><div class="e6-advanced-body"><div class="btc-glossary e6-glossary-advanced">
+      <details><summary>Solidity</summary><p>Langage de programmation couramment utilisé pour écrire des contrats intelligents destinés à l’EVM.</p></details>
+      <details><summary>Bytecode</summary><p>Forme compilée du programme, composée d’instructions que l’EVM peut exécuter.</p></details>
+      <details><summary>Déploiement</summary><p>Opération qui publie un nouveau contrat sur un réseau. Sur Ethereum, elle prend la forme d’une transaction et consomme du gas.</p></details>
+      <details><summary>Nonce</summary><p>Compteur associé à un compte. Pour les transactions classiques envoyées par un compte contrôlé par une clé, il aide à imposer leur ordre et empêche la réutilisation d’un même numéro de transaction.</p></details>
+      <details><summary>Storage</summary><p>Espace où un contrat conserve des données persistantes dans l’état du réseau.</p></details>
+      <details><summary>Événement (event)</summary><p>Information émise par un contrat dans les journaux d’une transaction pour que des applications puissent repérer certaines actions.</p></details>
+      <details><summary>Validateur</summary><p>Participant qui met de l’ETH en jeu selon les règles du protocole. Selon le créneau et son rôle, il peut être sélectionné pour proposer un bloc ou être désigné pour attester un bloc.</p></details>
+      <details><summary>Finalité</summary><p>Propriété du consensus indiquant qu’un bloc est considéré comme solidement établi dans l’historique d’Ethereum. Elle repose sur l’accord d’au moins deux tiers de l’ETH mis en jeu sur les points de contrôle concernés ; revenir sur un bloc finalisé entraînerait de lourdes pénalités économiques.</p></details>
+      <details><summary>Preuve d’enjeu (Proof of Stake)</summary><p>Mécanisme de consensus dans lequel des validateurs immobilisent une mise et peuvent subir des pénalités s’ils enfreignent certaines règles.</p></details>
+      <details><summary>Composabilité</summary><p>Capacité de contrats à appeler et réutiliser les fonctions d’autres contrats pour former des applications plus complexes.</p></details>
+      <details><summary>Réversion (revert)</summary><p>Annulation des changements d’état d’une exécution lorsqu’une condition provoque l’échec du contrat. Le gas déjà consommé reste dû.</p></details>
+    </div></div></details>
 </section>
 
 <section class="lesson-section" id="e6-retenir">

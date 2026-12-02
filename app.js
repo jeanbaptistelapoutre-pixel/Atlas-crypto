@@ -526,28 +526,27 @@ function initChapter6GasLab(chapterNumber){
   const usedInput=$('#e6-gas-used'),baseInput=$('#e6-base-fee'),tipInput=$('#e6-priority-fee');
   const totalPrice=$('#e6-total-price'),totalCost=$('#e6-total-cost'),gweiOutput=$('#e6-total-cost-gwei');
   const burned=$('#e6-burned'),tip=$('#e6-tip'),status=$('#e6-fee-status');
+  const calculator=window.ATLAS_CH6_GAS?.calculateEthereumGasFee;
   if(!usedInput||!baseInput||!tipInput||!totalPrice||!totalCost||!gweiOutput||!burned||!tip||!status)return;
+  if(typeof calculator!=='function'){
+    status.textContent='Le simulateur n’a pas pu être initialisé. Recharge la page ou réessaie plus tard.';
+    status.classList.add('is-alert');return;
+  }
   const formatETH=value=>value.toLocaleString('fr-FR',{minimumFractionDigits:0,maximumFractionDigits:9})+' ETH';
-  const formatGwei=value=>value.toLocaleString('fr-FR',{maximumFractionDigits:1})+' gwei';
+  const formatGwei=value=>value.toLocaleString('fr-FR',{minimumFractionDigits:0,maximumFractionDigits:1})+' gwei';
   const update=()=>{
-    const used=Number(usedInput.value),base=Number(baseInput.value),priority=Number(tipInput.value);
-    const valid=Number.isInteger(used)&&used>=21000&&used<=1000000&&Number.isFinite(base)&&base>=0&&base<=1000&&Number.isFinite(priority)&&priority>=0&&priority<=100;
-    if(!valid){
+    const result=calculator(usedInput.value,baseInput.value,tipInput.value);
+    if(!result.valid){
       totalPrice.textContent='—';totalCost.textContent='—';gweiOutput.textContent='—';burned.textContent='—';tip.textContent='—';
-      status.textContent='Vérifie les valeurs : gas utilisé entre 21 000 et 1 000 000, frais de base entre 0 et 1 000 gwei, priorité entre 0 et 100 gwei.';
+      status.textContent='Vérifie les champs : gas utilisé de 21 000 à 1 000 000 par pas de 1 000 ; frais de base de 0 à 1 000 gwei et priorité de 0 à 100 gwei, par pas de 0,1.';
       status.classList.add('is-alert');return;
     }
-    const effectivePrice=base+priority;
-    const totalGwei=used*effectivePrice;
-    const totalETH=totalGwei/1e9;
-    const baseETH=used*base/1e9;
-    const priorityETH=used*priority/1e9;
-    totalPrice.textContent=effectivePrice.toLocaleString('fr-FR',{maximumFractionDigits:2})+' gwei';
-    totalCost.textContent=formatETH(totalETH);
-    gweiOutput.textContent='Soit '+formatGwei(totalGwei);
-    burned.textContent=formatETH(baseETH);
-    tip.textContent=formatETH(priorityETH);
-    status.textContent=used.toLocaleString('fr-FR')+' gas × '+effectivePrice.toLocaleString('fr-FR',{maximumFractionDigits:2})+' gwei = '+formatETH(totalETH)+'.';
+    totalPrice.textContent=formatGwei(result.totalPriceGwei);
+    totalCost.textContent=formatETH(result.totalFeeEth);
+    gweiOutput.textContent='Soit '+formatGwei(result.totalFeeGwei);
+    burned.textContent=formatETH(result.baseFeeBurnedEth);
+    tip.textContent=formatETH(result.priorityFeeEth);
+    status.textContent=result.gasUsed.toLocaleString('fr-FR')+' gas × '+formatGwei(result.totalPriceGwei)+' = '+formatETH(result.totalFeeEth)+'.';
     status.classList.remove('is-alert');
   };
   [usedInput,baseInput,tipInput].forEach(input=>input.addEventListener('input',update));
