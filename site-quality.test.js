@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const vm = require("node:vm");
+const chapter5Transaction = require("./chapter5-transactions.js");
 
 const root = __dirname;
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
@@ -70,6 +71,79 @@ test("all nine deep-course modules load and their table-of-contents anchors exis
       assert.ok(sectionIds.includes(anchor), `Broken table-of-contents anchor #${anchor} in course ${id}`);
     }
   }
+});
+
+
+test("chapter 5 fee calculator matches the two-input/two-output teaching example", () => {
+  const result = chapter5Transaction.calculateBitcoinFee("0.009", "20");
+  assert.equal(result.valid, true);
+  assert.equal(result.totalInputSats, 1400000);
+  assert.equal(result.estimatedVsize, 209);
+  assert.equal(result.paymentSats, 900000);
+  assert.equal(result.feeSats, 4180);
+  assert.equal(result.changeSats, 495820);
+
+  const exactFit = chapter5Transaction.calculateBitcoinFee("0.01395820", "20");
+  assert.equal(exactFit.valid, true);
+  assert.equal(exactFit.changeSats, 0);
+
+  const insufficient = chapter5Transaction.calculateBitcoinFee("0.01399999", "20");
+  assert.equal(insufficient.valid, true);
+  assert.ok(insufficient.changeSats < 0);
+});
+
+test("chapter 5 fee calculator rejects values outside the controls' declared limits", () => {
+  for (const [amount, rate] of [
+    ["0.00099999", "20"],
+    ["0.014", "20"],
+    ["0.009", "0"],
+    ["0.009", "200.5"],
+    ["0.009", "201"],
+    ["", "20"],
+  ]) {
+    assert.equal(
+      chapter5Transaction.calculateBitcoinFee(amount, rate).valid,
+      false,
+      "Unexpectedly accepted amount=" + amount + ", fee rate=" + rate,
+    );
+  }
+});
+
+test("chapter 5 keeps the beginner glossary, advanced terms, and quiz coherent", () => {
+  const chapter = loadLessonRegistry()["5"];
+  assert.equal(chapter.minutes, 30);
+  assert.ok(chapter.html.includes("209 vB × 20 sat/vB = 4 180 satoshis"));
+  assert.ok(chapter.html.includes("0,00495820 BTC"));
+  assert.ok(chapter.html.includes("modèle de comptes et un état partagé"));
+
+  const essentialStart = chapter.html.indexOf('<div class="btc-glossary ch5-glossary-essential">');
+  const essentialEnd = chapter.html.indexOf("</div>", essentialStart);
+  const essential = chapter.html.slice(essentialStart, essentialEnd);
+  const advancedStart = chapter.html.indexOf('<div class="btc-glossary ch5-glossary-advanced">');
+  const advancedEnd = chapter.html.indexOf("</div>", advancedStart);
+  const advanced = chapter.html.slice(advancedStart, advancedEnd);
+  assert.ok(essentialStart >= 0, "Missing essential glossary");
+  assert.ok(advancedStart >= 0, "Missing advanced glossary");
+  assert.equal([...essential.matchAll(/<details>/g)].length, 11);
+  assert.equal([...advanced.matchAll(/<details>/g)].length, 9);
+
+  const questions = [...chapter.html.matchAll(/<article class="quiz-question" data-question>([\s\S]*?)<\/article>/g)]
+    .map((match) => match[1]);
+  assert.equal(questions.length, 10);
+  questions.forEach((question, index) => {
+    const choices = [...question.matchAll(/data-correct="(?:true|false)"/g)];
+    const correct = [...question.matchAll(/data-correct="true"/g)];
+    const explanations = [...question.matchAll(/data-explanation="[^"]+"/g)];
+    assert.equal(choices.length, 3, "Question " + (index + 1) + " must have 3 choices");
+    assert.equal(correct.length, 1, "Question " + (index + 1) + " must have exactly one correct choice");
+    assert.equal(explanations.length, 3, "Question " + (index + 1) + " must explain every choice");
+  });
+});
+
+test("the chapter 5 calculator helper is loaded before app.js", () => {
+  const index = read("index.html");
+  assert.ok(index.indexOf('src="chapter5-transactions.js"') < index.indexOf('src="app.js"'));
+  assert.ok(fs.existsSync(path.join(root, "chapter5-transactions.js")));
 });
 
 test("chapter 13 keeps its 13-question quiz internally consistent", () => {

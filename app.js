@@ -485,35 +485,35 @@ function initChapter5TransactionLab(chapterNumber){
   const changeOutput=$('#ch5-change-result');
   const equation=$('#ch5-fee-equation');
   const status=$('#ch5-fee-status');
+  const calculator=window.ATLAS_CH5_TRANSACTION?.calculateBitcoinFee;
   if(!amountInput||!rateInput||!feeOutput||!feeBtc||!changeOutput||!equation||!status)return;
-  const totalInputSats=1400000;
-  const estimatedVsize=140;
+  if(typeof calculator!=='function'){
+    status.textContent='Le simulateur n’a pas pu être initialisé. Recharge la page ou réessaie plus tard.';
+    status.classList.add('is-alert');return;
+  }
   const formatBTC=sats=>(sats/100000000).toLocaleString('fr-FR',{minimumFractionDigits:8,maximumFractionDigits:8});
   const formatSats=sats=>Math.round(sats).toLocaleString('fr-FR');
   const update=()=>{
-    const amountBTC=Number(amountInput.value);
-    const rate=Number(rateInput.value);
-    if(!Number.isFinite(amountBTC)||!Number.isFinite(rate)||amountBTC<=0||rate<1||rate>200||!Number.isInteger(rate)){
+    const result=calculator(amountInput.value,rateInput.value);
+    if(!result.valid){
       feeOutput.textContent='—';
       feeBtc.textContent='—';
       changeOutput.textContent='—';
       equation.textContent='Corrige les valeurs pour obtenir un calcul.';
-      status.textContent='Vérifie le montant (positif) et le taux de frais (un nombre entier entre 1 et 200 sat/vB).';
+      status.textContent='Saisis un montant compris entre 0,001 et 0,01399999 BTC et un taux entier entre 1 et 200 sat/vB.';
       status.classList.add('is-alert');return;
     }
-    const paymentSats=Math.round(amountBTC*100000000);
-    const feeSats=estimatedVsize*Math.round(rate);
-    const changeSats=totalInputSats-paymentSats-feeSats;
+    const {feeSats,changeSats}=result;
     feeOutput.textContent=formatSats(feeSats)+' sats';
     feeBtc.textContent=formatBTC(feeSats)+' BTC';
     if(changeSats<0){
       changeOutput.textContent='Insuffisant';
       equation.textContent='Les entrées ne couvrent pas le paiement et les frais estimés.';
-      status.textContent='Le montant demandé dépasse les fonds disponibles une fois les frais pris en compte. Réduis le paiement ou le taux de frais, ou sélectionne davantage d’UTXO.';
+      status.textContent='Le montant demandé dépasse les fonds disponibles une fois les frais estimés pris en compte. Réduis le paiement ou le taux de frais, ou sélectionne davantage d’UTXO.';
       status.classList.add('is-alert');return;
     }
     changeOutput.textContent=formatBTC(changeSats)+' BTC';
-    equation.textContent=formatBTC(totalInputSats)+' BTC − '+formatBTC(paymentSats)+' BTC − '+formatBTC(feeSats)+' BTC = '+formatBTC(changeSats)+' BTC rendus.';
+    equation.textContent=formatBTC(result.totalInputSats)+' BTC − '+formatBTC(result.paymentSats)+' BTC − '+formatBTC(feeSats)+' BTC = '+formatBTC(changeSats)+' BTC rendus.';
     status.textContent=changeSats===0?'Le calcul tombe juste : aucune sortie de monnaie rendue n’est nécessaire dans ce modèle.':'Simulation : les entrées couvrent le paiement et les frais. Le surplus devient une sortie de monnaie rendue.';
     status.classList.remove('is-alert');
   };

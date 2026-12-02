@@ -2819,3 +2819,15 @@
   #lesson-content #ch5-glossaire .btc-glossary summary{padding:12px 10px}
   #lesson-content #ch5-glossaire .btc-glossary details p{padding:0 10px 12px}
 }
+
+/* Chapter 5 — progressive disclosures for optional technical details. */
+#lesson-content .ch5-advanced{margin:18px 0;border:1px solid #d5deea;border-radius:9px;background:#f8fafc;color:#334155}
+#lesson-content .ch5-advanced>summary{padding:13px 15px;color:#075985;font-size:12px;font-weight:800;line-height:1.5;cursor:pointer}
+#lesson-content .ch5-advanced[open]>summary{border-bottom:1px solid #d5deea}
+#lesson-content .ch5-advanced>summary:focus-visible{outline:3px solid #0ea5e9;outline-offset:3px}
+#lesson-content .ch5-advanced-body{padding:0 15px 13px}
+#lesson-content .ch5-advanced-body>p{margin:12px 0 0;color:#475569!important;font-size:12px!important;line-height:1.7!important}
+#lesson-content #ch5-glossaire>details.ch5-advanced-glossary{margin-top:12px;border-color:#55432e;background:#1d1914;color:#f3eee5}
+#lesson-content #ch5-glossaire>details.ch5-advanced-glossary>summary{color:#ecd09b}
+#lesson-content #ch5-glossaire>details.ch5-advanced-glossary[open]>summary{border-bottom-color:#55432e}
+#lesson-content #ch5-glossaire>details.ch5-advanced-glossary>.btc-glossary{margin:0;padding:0 12px 12px}
