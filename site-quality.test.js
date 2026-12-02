@@ -74,6 +74,24 @@ test("all nine deep-course modules load and their table-of-contents anchors exis
 });
 
 
+test("chapter 5 case-study cards keep labels and titles in separate responsive columns", () => {
+  const css = read("foundations-courses.css");
+  const articleRule = css.match(/#lesson-content \.ch5-case-steps article\{([^}]+)\}/);
+  const labelRule = css.match(/#lesson-content \.ch5-case-steps article>span\{([^}]+)\}/);
+  assert.ok(articleRule, "Missing desktop case-card layout");
+  assert.ok(labelRule, "Missing case-card label layout");
+  assert.match(articleRule[1], /display:grid/);
+  assert.match(articleRule[1], /grid-template-columns:minmax\(205px,220px\) minmax\(0,1fr\)/);
+  assert.match(labelRule[1], /position:static/);
+  assert.match(labelRule[1], /grid-column:1/);
+  assert.match(labelRule[1], /grid-row:1 \/ span 2/);
+
+  const mobileRule = css.match(/@media\(max-width:760px\)\{([\s\S]*?)\n\}/);
+  assert.ok(mobileRule, "Missing 760px responsive breakpoint");
+  assert.match(mobileRule[1], /ch5-case-steps article\{grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(mobileRule[1], /ch5-case-steps b,#lesson-content \.ch5-case-steps p\{grid-column:1/);
+});
+
 test("chapter 5 fee calculator matches the two-input/two-output teaching example", () => {
   const result = chapter5Transaction.calculateBitcoinFee("0.009", "20");
   assert.equal(result.valid, true);

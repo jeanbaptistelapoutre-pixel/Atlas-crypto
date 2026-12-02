@@ -2767,10 +2767,10 @@
 #lesson-content .ch5-risk-grid article>b{display:block;margin:8px 0;color:#172033;font-size:14px}
 #lesson-content .ch5-risk-grid article p{margin:0;color:#475569!important;font-size:11px!important;line-height:1.6!important}
 #lesson-content .ch5-case-steps{display:grid;gap:9px;margin:23px 0}
-#lesson-content .ch5-case-steps article{position:relative;padding:15px 16px 15px 145px;border:1px solid #d5deea;border-radius:9px;background:#f8fafc}
-#lesson-content .ch5-case-steps article>span{position:absolute;left:16px;top:18px;color:#0369a1;font-size:9px;font-weight:800;letter-spacing:.1em}
-#lesson-content .ch5-case-steps b{display:block;color:#172033;font-size:13px}
-#lesson-content .ch5-case-steps p{margin:5px 0 0;color:#475569!important;font-size:12px!important;line-height:1.6!important}
+#lesson-content .ch5-case-steps article{display:grid;grid-template-columns:minmax(205px,220px) minmax(0,1fr);column-gap:16px;row-gap:6px;align-items:start;padding:15px 16px;border:1px solid #d5deea;border-radius:9px;background:#f8fafc}
+#lesson-content .ch5-case-steps article>span{position:static;grid-column:1;grid-row:1 / span 2;align-self:start;margin:3px 0 0;color:#0369a1;font-size:9px;font-weight:800;letter-spacing:.1em}
+#lesson-content .ch5-case-steps b{grid-column:2;grid-row:1;display:block;color:#172033;font-size:13px}
+#lesson-content .ch5-case-steps p{grid-column:2;grid-row:2;margin:5px 0 0;color:#475569!important;font-size:12px!important;line-height:1.6!important}
 #lesson-content #ch5-glossaire .btc-glossary{display:grid;gap:8px;margin:20px 0}
 #lesson-content #ch5-glossaire .btc-glossary details{margin:0;padding:0 14px;border:1px solid #55432e;border-radius:7px;background:#1d1914;color:#f3eee5}
 #lesson-content #ch5-glossaire .btc-glossary summary{padding:12px 14px;color:#ecd09b;font-size:12px;font-weight:700;cursor:pointer}
@@ -2810,8 +2810,9 @@
   #lesson-content .ch5-example-arrow{transform:rotate(90deg)}
   #lesson-content .ch5-payment-table{grid-template-columns:1fr}
   #lesson-content .ch5-payment-math{transform:rotate(90deg)}
-  #lesson-content .ch5-case-steps article{padding:15px}
-  #lesson-content .ch5-case-steps article>span{position:static;display:block;margin-bottom:6px}
+  #lesson-content .ch5-case-steps article{grid-template-columns:minmax(0,1fr);column-gap:0;row-gap:6px;padding:15px}
+  #lesson-content .ch5-case-steps article>span{position:static;display:block;grid-column:1;grid-row:auto;margin:0 0 2px}
+  #lesson-content .ch5-case-steps b,#lesson-content .ch5-case-steps p{grid-column:1;grid-row:auto}
 }
 @media(max-width:560px){
   #lesson-content .ch5-utxo-grid,#lesson-content .ch5-analogy-grid,#lesson-content .ch5-fee-concepts,#lesson-content .ch5-fee-controls,#lesson-content .ch5-fee-results,#lesson-content .ch5-risk-grid,#lesson-content #ch5-retenir .ch5-takeaways{grid-template-columns:1fr}
