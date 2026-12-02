@@ -485,35 +485,35 @@ function initChapter5TransactionLab(chapterNumber){
   const changeOutput=$('#ch5-change-result');
   const equation=$('#ch5-fee-equation');
   const status=$('#ch5-fee-status');
+  const calculator=window.ATLAS_CH5_TRANSACTION?.calculateBitcoinFee;
   if(!amountInput||!rateInput||!feeOutput||!feeBtc||!changeOutput||!equation||!status)return;
-  const totalInputSats=1400000;
-  const estimatedVsize=140;
+  if(typeof calculator!=='function'){
+    status.textContent='Le simulateur n’a pas pu être initialisé. Recharge la page ou réessaie plus tard.';
+    status.classList.add('is-alert');return;
+  }
   const formatBTC=sats=>(sats/100000000).toLocaleString('fr-FR',{minimumFractionDigits:8,maximumFractionDigits:8});
   const formatSats=sats=>Math.round(sats).toLocaleString('fr-FR');
   const update=()=>{
-    const amountBTC=Number(amountInput.value);
-    const rate=Number(rateInput.value);
-    if(!Number.isFinite(amountBTC)||!Number.isFinite(rate)||amountBTC<=0||rate<1||rate>200||!Number.isInteger(rate)){
+    const result=calculator(amountInput.value,rateInput.value);
+    if(!result.valid){
       feeOutput.textContent='—';
       feeBtc.textContent='—';
       changeOutput.textContent='—';
       equation.textContent='Corrige les valeurs pour obtenir un calcul.';
-      status.textContent='Vérifie le montant (positif) et le taux de frais (un nombre entier entre 1 et 200 sat/vB).';
+      status.textContent='Saisis un montant compris entre 0,001 et 0,01399999 BTC et un taux entier entre 1 et 200 sat/vB.';
       status.classList.add('is-alert');return;
     }
-    const paymentSats=Math.round(amountBTC*100000000);
-    const feeSats=estimatedVsize*Math.round(rate);
-    const changeSats=totalInputSats-paymentSats-feeSats;
+    const {feeSats,changeSats}=result;
     feeOutput.textContent=formatSats(feeSats)+' sats';
     feeBtc.textContent=formatBTC(feeSats)+' BTC';
     if(changeSats<0){
       changeOutput.textContent='Insuffisant';
       equation.textContent='Les entrées ne couvrent pas le paiement et les frais estimés.';
-      status.textContent='Le montant demandé dépasse les fonds disponibles une fois les frais pris en compte. Réduis le paiement ou le taux de frais, ou sélectionne davantage d’UTXO.';
+      status.textContent='Le montant demandé dépasse les fonds disponibles une fois les frais estimés pris en compte. Réduis le paiement ou le taux de frais, ou sélectionne davantage d’UTXO.';
       status.classList.add('is-alert');return;
     }
     changeOutput.textContent=formatBTC(changeSats)+' BTC';
-    equation.textContent=formatBTC(totalInputSats)+' BTC − '+formatBTC(paymentSats)+' BTC − '+formatBTC(feeSats)+' BTC = '+formatBTC(changeSats)+' BTC rendus.';
+    equation.textContent=formatBTC(result.totalInputSats)+' BTC − '+formatBTC(result.paymentSats)+' BTC − '+formatBTC(feeSats)+' BTC = '+formatBTC(changeSats)+' BTC rendus.';
     status.textContent=changeSats===0?'Le calcul tombe juste : aucune sortie de monnaie rendue n’est nécessaire dans ce modèle.':'Simulation : les entrées couvrent le paiement et les frais. Le surplus devient une sortie de monnaie rendue.';
     status.classList.remove('is-alert');
   };
@@ -526,28 +526,27 @@ function initChapter6GasLab(chapterNumber){
   const usedInput=$('#e6-gas-used'),baseInput=$('#e6-base-fee'),tipInput=$('#e6-priority-fee');
   const totalPrice=$('#e6-total-price'),totalCost=$('#e6-total-cost'),gweiOutput=$('#e6-total-cost-gwei');
   const burned=$('#e6-burned'),tip=$('#e6-tip'),status=$('#e6-fee-status');
+  const calculator=window.ATLAS_CH6_GAS?.calculateEthereumGasFee;
   if(!usedInput||!baseInput||!tipInput||!totalPrice||!totalCost||!gweiOutput||!burned||!tip||!status)return;
+  if(typeof calculator!=='function'){
+    status.textContent='Le simulateur n’a pas pu être initialisé. Recharge la page ou réessaie plus tard.';
+    status.classList.add('is-alert');return;
+  }
   const formatETH=value=>value.toLocaleString('fr-FR',{minimumFractionDigits:0,maximumFractionDigits:9})+' ETH';
-  const formatGwei=value=>value.toLocaleString('fr-FR',{maximumFractionDigits:1})+' gwei';
+  const formatGwei=value=>value.toLocaleString('fr-FR',{minimumFractionDigits:0,maximumFractionDigits:1})+' gwei';
   const update=()=>{
-    const used=Number(usedInput.value),base=Number(baseInput.value),priority=Number(tipInput.value);
-    const valid=Number.isInteger(used)&&used>=21000&&used<=1000000&&Number.isFinite(base)&&base>=0&&base<=1000&&Number.isFinite(priority)&&priority>=0&&priority<=100;
-    if(!valid){
+    const result=calculator(usedInput.value,baseInput.value,tipInput.value);
+    if(!result.valid){
       totalPrice.textContent='—';totalCost.textContent='—';gweiOutput.textContent='—';burned.textContent='—';tip.textContent='—';
-      status.textContent='Vérifie les valeurs : gas utilisé entre 21 000 et 1 000 000, frais de base entre 0 et 1 000 gwei, priorité entre 0 et 100 gwei.';
+      status.textContent='Vérifie les champs : gas utilisé de 21 000 à 1 000 000 par pas de 1 000 ; frais de base de 0 à 1 000 gwei et priorité de 0 à 100 gwei, par pas de 0,1.';
       status.classList.add('is-alert');return;
     }
-    const effectivePrice=base+priority;
-    const totalGwei=used*effectivePrice;
-    const totalETH=totalGwei/1e9;
-    const baseETH=used*base/1e9;
-    const priorityETH=used*priority/1e9;
-    totalPrice.textContent=effectivePrice.toLocaleString('fr-FR',{maximumFractionDigits:2})+' gwei';
-    totalCost.textContent=formatETH(totalETH);
-    gweiOutput.textContent='Soit '+formatGwei(totalGwei);
-    burned.textContent=formatETH(baseETH);
-    tip.textContent=formatETH(priorityETH);
-    status.textContent=used.toLocaleString('fr-FR')+' gas × '+effectivePrice.toLocaleString('fr-FR',{maximumFractionDigits:2})+' gwei = '+formatETH(totalETH)+'.';
+    totalPrice.textContent=formatGwei(result.totalPriceGwei);
+    totalCost.textContent=formatETH(result.totalFeeEth);
+    gweiOutput.textContent='Soit '+formatGwei(result.totalFeeGwei);
+    burned.textContent=formatETH(result.baseFeeBurnedEth);
+    tip.textContent=formatETH(result.priorityFeeEth);
+    status.textContent=result.gasUsed.toLocaleString('fr-FR')+' gas × '+formatGwei(result.totalPriceGwei)+' = '+formatETH(result.totalFeeEth)+'.';
     status.classList.remove('is-alert');
   };
   [usedInput,baseInput,tipInput].forEach(input=>input.addEventListener('input',update));
